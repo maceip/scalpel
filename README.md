@@ -1,8 +1,8 @@
-# Fistful
+# Scalpel
 
 <img width="640" height="357" alt="image_20261130023302 Medium" src="https://github.com/user-attachments/assets/87c3c43e-d377-42e4-8238-fe42d69f8f6f" />
 
-[![CI](https://github.com/maceip/fistful/actions/workflows/ci.yml/badge.svg)](https://github.com/maceip/fistful/actions/workflows/ci.yml)
+[![CI](https://github.com/maceip/scalpel/actions/workflows/ci.yml/badge.svg)](https://github.com/maceip/scalpel/actions/workflows/ci.yml)
 
 **Profile-guided abstract transformer synthesis for static analysis** — implementing the **SimplyTheBest** methodology from:
 
@@ -26,7 +26,7 @@ Lightweight static analyzers — eBPF verifiers (`tnum` + ranges), C/LLVM IR bou
 
 In static analysis, every precision gap becomes a **false-positive alarm**. Writing composite abstract transformers by hand is ad-hoc and error-prone — and an unsound transformer introduces **false negatives** (missed vulnerabilities / verifier bypasses).
 
-**Fistful** closes these precision gaps automatically using the paper's key empirical discovery: **real analyses exercise only a tiny fraction ("a fistful") of their abstract domains on any given instruction pattern.** Instead of hand-writing composite transfer functions, Fistful mines recurring SSA DAG patterns from real code, reduces them with completeness theory, profiles the exact abstract inputs observed in practice, computes maximally precise outputs and universal parametric rules offline with **Bitwuzla SMT**, compresses the resulting lookup tables with subsumption pruning, audits every synthesized row and parametric rule with an independent **`2w`-bit LLVM LangRef specification auditor**, and deploys them inside a static analyzer (or exports them to zero-dependency **C99** / **`#![no_std]` Rust** tables).
+**Scalpel** closes these precision gaps automatically using the paper's key empirical discovery: **real analyses exercise only a tiny fraction ("a fistful") of their abstract domains on any given instruction pattern.** Instead of hand-writing composite transfer functions, Scalpel mines recurring SSA DAG patterns from real code, reduces them with completeness theory, profiles the exact abstract inputs observed in practice, computes maximally precise outputs and universal parametric rules offline with **Bitwuzla SMT**, compresses the resulting lookup tables with subsumption pruning, audits every synthesized row and parametric rule with an independent **`2w`-bit LLVM LangRef specification auditor**, and deploys them inside a static analyzer (or exports them to zero-dependency **C99** / **`#![no_std]` Rust** tables).
 
 ---
 
@@ -83,16 +83,16 @@ In static analysis, every precision gap becomes a **false-positive alarm**. Writ
 
 1. **Optimal Granger `ReducedProduct` (`KnownBits × UConstRange × SConstRange`)**: Uses $O(w)$ Hacker's Delight bit-constrained bound tightening (`_min_kb_ge` / `_max_kb_le`) and cross-sign straddling interval decomposition so bit-level and signed/unsigned range domains mutually tighten to exact bounds (`100%` exact on all non-empty 4-bit triples).
 2. **Universal `QF_BV` Parametric Rules + Lattice Widening**: Combines concrete input widening (`count_trailing_zeros`, `count_trailing_ones`, dyadic alignment completion) with universally quantified `QF_BV` relational templates (`ParametricRule` — e.g. `select(icmp_ult(x, b), x, c) -> [0, hi_b - 1]` whenever `hi_c < hi_b`), raising **5-fold leave-one-file-out cross-validation** across unseen files to **93.8% (`30 / 32`)**.
-3. **Two-Tier Independent Soundness Audit (`src/fistful/audit.py`)**: Every synthesized table row and parametric rule is checked both by `BitwuzlaEncoder` and by `IndependentSoundnessAuditor`, a standalone `2w`-bit extended-precision LLVM LangRef specification encoder (zero shared encoding code) plus deterministic concrete differential testing.
-4. **Zero-Dependency Production Table Export**: Emits `-std=c99 -Wall -Wextra -Wpedantic -Werror`-clean C99 (`fistful_tables.h`) and `-D warnings`-clean `#![no_std]` Rust (`fistful_tables.rs`) modules with exact `is_bottom` lattice semantics (`leq`/`meet`), parametric rule evaluation, and `*_apply` helpers.
+3. **Two-Tier Independent Soundness Audit (`src/scalpel/audit.py`)**: Every synthesized table row and parametric rule is checked both by `BitwuzlaEncoder` and by `IndependentSoundnessAuditor`, a standalone `2w`-bit extended-precision LLVM LangRef specification encoder (zero shared encoding code) plus deterministic concrete differential testing.
+4. **Zero-Dependency Production Table Export**: Emits `-std=c99 -Wall -Wextra -Wpedantic -Werror`-clean C99 (`scalpel_tables.h`) and `-D warnings`-clean `#![no_std]` Rust (`scalpel_tables.rs`) modules with exact `is_bottom` lattice semantics (`leq`/`meet`), parametric rule evaluation, and `*_apply` helpers.
 
 ---
 
-## Verified Benchmark Results (`fistful demo`)
+## Verified Benchmark Results (`scalpel demo`)
 
-Running `fistful demo` on the bundled 5-file curated C safety suite (`allocator_align.c`, `ebpf_packet_parser.c`, `ring_buffer.c`, `crypto_bitops.c`, `math_kernels.c` in `benchmarks/`) plus the real-vulnerability negative suite (`benchmarks/true_bugs.c`):
+Running `scalpel demo` on the bundled 5-file curated C safety suite (`allocator_align.c`, `ebpf_packet_parser.c`, `ring_buffer.c`, `crypto_bitops.c`, `math_kernels.c` in `benchmarks/`) plus the real-vulnerability negative suite (`benchmarks/true_bugs.c`):
 
-| Metric | Baseline (Per-Instruction) | With Fistful (SimplyTheBest) |
+| Metric | Baseline (Per-Instruction) | With Scalpel (SimplyTheBest) |
 |---|---:|---:|
 | Safety checks evaluated (bundled 5-file safe suite) | 38 | 38 |
 | Checks proven safe | 6 | **38** |
@@ -125,17 +125,17 @@ pip install -e ".[dev]"
 ### 1. Run the End-to-End Demo
 
 ```bash
-fistful demo --out out/
+scalpel demo --out out/
 ```
 
-This mines patterns, synthesizes and two-tier SMT-audits lookup tables and parametric rules, renders **`rustc`-style C source-snippet + proof-witness diagnostics**, verifies 100% alarm-set inclusion on `benchmarks/true_bugs.c`, and writes 7 artifacts to `out/`: `tables.json`, `fistful_tables.h`, `fistful_tables.rs`, `results.sarif` (with C source snippets & witness metadata), `report.json`, `report.html` (interactive standalone viewer), and `bug_suite.json`.
+This mines patterns, synthesizes and two-tier SMT-audits lookup tables and parametric rules, renders **`rustc`-style C source-snippet + proof-witness diagnostics**, verifies 100% alarm-set inclusion on `benchmarks/true_bugs.c`, and writes 7 artifacts to `out/`: `tables.json`, `scalpel_tables.h`, `scalpel_tables.rs`, `results.sarif` (with C source snippets & witness metadata), `report.json`, `report.html` (interactive standalone viewer), and `bug_suite.json`.
 
 ```text
 proven[alignment]: `aligned` proven 8-byte aligned
   --> allocator_align.c:10:5 (@align_down_mod8)
       |
     9 |     uint32_t aligned = x - (x % 8u);
-   10 |     fistful_check_aligned(aligned, 8u);
+   10 |     scalpel_check_aligned(aligned, 8u);
       |                           ^^^^^^^ KB=KB32(z=0x7,o=0x0) (tz=3)
    = baseline : KB=KB32(z=0x0,o=0x0) (tz=0) (Potential misalignment: `aligned` not proven 8-byte aligned)
    = witness  : [kb i32] sub(x0, urem(x0, x1)): (KB32(z=0x0,o=0x0), KB32(z=0xfffffff7,o=0x8)) -> KB32(z=0x7,o=0x0)
@@ -153,22 +153,22 @@ error[buffer-oob]: Potential buffer out-of-bounds: index `idx` may exceed `buf[1
 
 ```bash
 # Train and evaluate on a directory of .c or .ll files (MAX or FAST mode)
-fistful pipeline path/to/src/ --mode max --out out/
+scalpel pipeline path/to/src/ --mode max --out out/
 
 # Cross-validation: synthesize on train_dir/, evaluate generalization on held_out/
-fistful pipeline train_dir/ --eval held_out/ --out out/
+scalpel pipeline train_dir/ --eval held_out/ --out out/
 
 # Analyze with pre-synthesized tables, render C proof witnesses, and emit SARIF + HTML
-fistful analyze path/to/file.c --tables out/tables.json --explain --sarif results.sarif --html report.html --fail-on-alarm
+scalpel analyze path/to/file.c --tables out/tables.json --explain --sarif results.sarif --html report.html --fail-on-alarm
 
 # Re-run live Bitwuzla + 2w-bit LangRef SMT soundness audit on any tables.json
-fistful audit-tables --tables out/tables.json
+scalpel audit-tables --tables out/tables.json
 ```
 
 ### 3. Verify the Completeness Table Exhaustively
 
 ```bash
-fistful verify-completeness --width 3
+scalpel verify-completeness --width 3
 ```
 
 Exhaustively enumerates all non-empty concrete subsets across unary, binary, and ternary (`Op.SELECT`) entries at 3-bit width (**15,383,183 concrete evaluations**, zero sampling or skipped arities).
@@ -176,24 +176,24 @@ Exhaustively enumerates all non-empty concrete subsets across unary, binary, and
 ### 4. Export & Embed Tables in C99 or `#![no_std]` Rust
 
 ```bash
-fistful export --tables out/tables.json --format c --out fistful_tables.h
-fistful export --tables out/tables.json --format rust --out fistful_tables.rs
+scalpel export --tables out/tables.json --format c --out scalpel_tables.h
+scalpel export --tables out/tables.json --format rust --out scalpel_tables.rs
 ```
 
 Generated functions evaluate all matching SMT-verified table rows and parametric rules (`*_lookup`) or refine a baseline output directly (`*_apply`), with exact `is_bottom` handling:
 
 ```c
-#include "fistful_tables.h"
+#include "scalpel_tables.h"
 
 /* Pattern: sub(x0, urem(x0, x1)) | Domain: KnownBits | Width: i32 */
-fistful_kb_t x = { .zeros = 0ULL, .ones = 0ULL };  /* Top */
-fistful_kb_t y = { .zeros = 7ULL, .ones = 0ULL };  /* ??...??000 (any multiple of 8) */
-fistful_kb_t aligned = pat_2_kb_w32_sub_x0_urem_x0_x1_lookup(x, y);
+scalpel_kb_t x = { .zeros = 0ULL, .ones = 0ULL };  /* Top */
+scalpel_kb_t y = { .zeros = 7ULL, .ones = 0ULL };  /* ??...??000 (any multiple of 8) */
+scalpel_kb_t aligned = pat_2_kb_w32_sub_x0_urem_x0_x1_lookup(x, y);
 /* aligned.zeros == 7ULL -> proves 8-byte alignment */
 ```
 
 ```rust
-use fistful_tables::{KnownBits, pat_2_kb_w32_sub_x0_urem_x0_x1_lookup};
+use scalpel_tables::{KnownBits, pat_2_kb_w32_sub_x0_urem_x0_x1_lookup};
 
 let aligned = pat_2_kb_w32_sub_x0_urem_x0_x1_lookup(
     KnownBits::TOP,
@@ -223,14 +223,14 @@ pytest
 
 No synthesized lookup-table bundle can obtain a release certificate (`emitVerifiedReleaseCertificate`) unless all four independent proofs are minted about the **exact same named artifacts** via `name(...)` and cryptographically bound by the UTF-8 SHA-256 digest of `tables.json`:
 
-- `SmtSoundnessVerified<T>` (`proof-gate/src/proofs/smt-soundness.ts`) — spawns `python3 -m fistful.cli audit-tables` to **re-verify every row and parametric rule live** via Bitwuzla + `2w`-bit LangRef SMT (never trusting JSON booleans alone).
+- `SmtSoundnessVerified<T>` (`proof-gate/src/proofs/smt-soundness.ts`) — spawns `python3 -m scalpel.cli audit-tables` to **re-verify every row and parametric rule live** via Bitwuzla + `2w`-bit LangRef SMT (never trusting JSON booleans alone).
 - `CompletenessVerified<C>` (`proof-gate/src/proofs/completeness.ts`) — requires `exhaustive_enumerated === true`, `>= 100,000` concrete subset evaluations, and zero counterexamples.
 - `ZeroFalsePositives<T, R>` (`proof-gate/src/proofs/false-positive-free.ts`) — verifies `R.tablesSha256 === T.sha256` and zero remaining alarms on the safe suite.
 - `ZeroFalseNegatives<T, B>` (`proof-gate/src/proofs/zero-false-negatives.ts`) — verifies `B.tablesSha256 === T.sha256` and strict **alarm-set inclusion** (`baselineAlarmKeys ⊆ deployedAlarmKeys`) on `benchmarks/true_bugs.c`.
 
 ```bash
-fistful demo --out out/
-fistful verify-completeness --width 3 --json out/completeness.json
+scalpel demo --out out/
+scalpel verify-completeness --width 3 --json out/completeness.json
 
 cd proof-gate
 npm ci
@@ -244,9 +244,9 @@ npm run verify -- ../out
 
 - **Benchmark Corpus Scope**: The `32 → 0` (`100%`) in-corpus reduction and `30 / 32` (`93.8%`) 5-fold cross-validation are measured on the bundled 5-file curated C benchmark suite (`benchmarks/`). The 2 remaining holdout alarms in 5-fold CV (`(x + 15) - ((x + 15) % 16)` and `(x - 1) / x`) occur in only a single file across the corpus, illustrating the expected profile-guided boundary when a DAG structure has never been seen in training.
 - **Intraprocedural Analyzer Scope**: `StaticAnalyzer` is an intraprocedural, demand-driven analyzer over scalar integer LLVM IR (`<= 64` bits for C/Rust export, compiled from C with `-fwrapv` so hardware two's-complement wraparound bugs are never masked by `nsw` poison assumptions). It performs Braun et al. `mem2reg` SSA promotion (preserving loop back-edge `phi`s and local pointer-alias provenance), worklist fixpoint CFG reachability, predecessor-edge `phi` evaluation, relational (`x < y`) + bitmask (`(x & M) == C`) branch refinement, and exhaustive `switch` pruning, rather than synthesis of arbitrary inductive loop invariants, general heap alias analysis, or interprocedural summaries.
-- **Automatic vs. Explicit Safety Checks**: `div-by-zero` (including `SDIV`/`SREM` `INT_MIN / -1` overflow), `shift-ub`, and local `alloca` / struct-field / pointer-offset `getelementptr` `buffer-oob` checks trigger automatically from LLVM IR; `alignment`, dynamic-length `buffer-oob`, `signed-nonneg`, `integer-overflow`, and `assert-violation` obligations are expressed via explicit `fistful_check_*` / `fistful_assert` C hooks.
-- **Finite-Width Completeness Check vs. Mechanized Proofs**: `fistful verify-completeness --width 3` exhaustively checks all 32 `COMPLETENESS_TABLE` entries across every non-empty concrete subset at 3-bit width (`15,383,183` concrete evaluations including ternary `select`), whereas POPL 2027 Section 4.2 mechanizes arbitrary-bitwidth completeness proofs in Lean. Completeness entries only guide DAG slicing/reduction; per-row and per-parametric-rule **soundness** is always verified at the full target bitwidth (`i8`/`i16`/`i32`/`i64`) by both Bitwuzla and the independent `2w`-bit LangRef auditor.
-- **`@gdp-ts/core` Trust Boundary**: `@gdp-ts/core` + `@gdp-ts/core/lint/eslint` enforce at compile/lint time that `emitVerifiedReleaseCertificate` cannot be invoked without minting all four phantom-typed proofs over the identical `Named` runtime objects, while the runtime provers verify SHA-256 artifact binding, alarm-set inclusion, and live Bitwuzla SMT re-auditing. The trusted computing base (TCB) consists of the Bitwuzla SMT solver, `src/fistful/audit.py`, and the four prover modules in `proof-gate/src/proofs/`.
+- **Automatic vs. Explicit Safety Checks**: `div-by-zero` (including `SDIV`/`SREM` `INT_MIN / -1` overflow), `shift-ub`, and local `alloca` / struct-field / pointer-offset `getelementptr` `buffer-oob` checks trigger automatically from LLVM IR; `alignment`, dynamic-length `buffer-oob`, `signed-nonneg`, `integer-overflow`, and `assert-violation` obligations are expressed via explicit `scalpel_check_*` / `scalpel_assert` C hooks.
+- **Finite-Width Completeness Check vs. Mechanized Proofs**: `scalpel verify-completeness --width 3` exhaustively checks all 32 `COMPLETENESS_TABLE` entries across every non-empty concrete subset at 3-bit width (`15,383,183` concrete evaluations including ternary `select`), whereas POPL 2027 Section 4.2 mechanizes arbitrary-bitwidth completeness proofs in Lean. Completeness entries only guide DAG slicing/reduction; per-row and per-parametric-rule **soundness** is always verified at the full target bitwidth (`i8`/`i16`/`i32`/`i64`) by both Bitwuzla and the independent `2w`-bit LangRef auditor.
+- **`@gdp-ts/core` Trust Boundary**: `@gdp-ts/core` + `@gdp-ts/core/lint/eslint` enforce at compile/lint time that `emitVerifiedReleaseCertificate` cannot be invoked without minting all four phantom-typed proofs over the identical `Named` runtime objects, while the runtime provers verify SHA-256 artifact binding, alarm-set inclusion, and live Bitwuzla SMT re-auditing. The trusted computing base (TCB) consists of the Bitwuzla SMT solver, `src/scalpel/audit.py`, and the four prover modules in `proof-gate/src/proofs/`.
 
 ---
 
@@ -254,19 +254,19 @@ npm run verify -- ../out
 
 | Path | Role |
 |---|---|
-| `src/fistful/domains.py` | `KnownBits`, `UConstRange`, `SConstRange`, and optimal Granger `ReducedProduct` |
-| `src/fistful/ir.py` | Acyclic SSA `Pattern` DAG, 52 flagged LLVM `Op`s (incl. `abs_nsw`), exact symmetric-tie canonicalizer, pattern matching |
-| `src/fistful/completeness.py` | 32-entry forward/backward completeness table, exhaustive unary/binary/ternary verifier, pattern reduction (Def 4.1–4.3) |
-| `src/fistful/smt.py` | Bitwuzla bitvector encoder, quantifier-free best transformer synthesis, universal `QF_BV` `ParametricRule` synthesis |
-| `src/fistful/audit.py` | Standalone `IndependentSoundnessAuditor` (`2w`-bit LLVM LangRef arithmetic spec + concrete differential checker) |
-| `src/fistful/tables.py` | `LookupTableTransformer`, lattice widening, dyadic alignment completion, intra/cross-pattern pruning, SHA-256 binding |
-| `src/fistful/base_transformers.py` | Sound per-instruction baseline transformers (`eval_base_op` & `eval_sequential_base`) |
-| `src/fistful/llvm_parser.py` | LLVM 18–21 IR parser, `-g -fwrapv` Clang C frontend (DWARF line/col & var names), Braun `mem2reg` |
-| `src/fistful/analyzer.py` | Worklist CFG reachability, relational/bitmask/`switch` refinement, edge-sensitive `phi`s, proof witnesses |
-| `src/fistful/diagnostics.py` | `rustc`-style C source-snippet & proof-witness formatter + standalone interactive HTML report exporter |
-| `src/fistful/pipeline.py` | End-to-end SimplyTheBest orchestration, post-reduction alarm prioritization, before/after pairing |
-| `src/fistful/codegen.py` | C99 header (`-Wpedantic`), `#![no_std]` Rust module (`-D warnings`), and snippet-enriched SARIF 2.1.0 |
-| `src/fistful/cli.py` | `fistful` CLI (`demo`, `pipeline`, `analyze --explain --html`, `verify-completeness`, `audit-tables`, `export`) |
+| `src/scalpel/domains.py` | `KnownBits`, `UConstRange`, `SConstRange`, and optimal Granger `ReducedProduct` |
+| `src/scalpel/ir.py` | Acyclic SSA `Pattern` DAG, 52 flagged LLVM `Op`s (incl. `abs_nsw`), exact symmetric-tie canonicalizer, pattern matching |
+| `src/scalpel/completeness.py` | 32-entry forward/backward completeness table, exhaustive unary/binary/ternary verifier, pattern reduction (Def 4.1–4.3) |
+| `src/scalpel/smt.py` | Bitwuzla bitvector encoder, quantifier-free best transformer synthesis, universal `QF_BV` `ParametricRule` synthesis |
+| `src/scalpel/audit.py` | Standalone `IndependentSoundnessAuditor` (`2w`-bit LLVM LangRef arithmetic spec + concrete differential checker) |
+| `src/scalpel/tables.py` | `LookupTableTransformer`, lattice widening, dyadic alignment completion, intra/cross-pattern pruning, SHA-256 binding |
+| `src/scalpel/base_transformers.py` | Sound per-instruction baseline transformers (`eval_base_op` & `eval_sequential_base`) |
+| `src/scalpel/llvm_parser.py` | LLVM 18–21 IR parser, `-g -fwrapv` Clang C frontend (DWARF line/col & var names), Braun `mem2reg` |
+| `src/scalpel/analyzer.py` | Worklist CFG reachability, relational/bitmask/`switch` refinement, edge-sensitive `phi`s, proof witnesses |
+| `src/scalpel/diagnostics.py` | `rustc`-style C source-snippet & proof-witness formatter + standalone interactive HTML report exporter |
+| `src/scalpel/pipeline.py` | End-to-end SimplyTheBest orchestration, post-reduction alarm prioritization, before/after pairing |
+| `src/scalpel/codegen.py` | C99 header (`-Wpedantic`), `#![no_std]` Rust module (`-D warnings`), and snippet-enriched SARIF 2.1.0 |
+| `src/scalpel/cli.py` | `scalpel` CLI (`demo`, `pipeline`, `analyze --explain --html`, `verify-completeness`, `audit-tables`, `export`) |
 | `benchmarks/` | 5 safe C benchmark suites (38 checks) + `true_bugs.c` negative vulnerability suite (6 real bugs) |
 | `tests/` | 22 unit, SMT exactness, randomized soundness fuzz, source-mapping/witness, C99/Rust binary, and 5-fold CV tests |
 | `proof-gate/` | `@gdp-ts/core` CI proof gate with live Bitwuzla re-auditing, SHA-256 binding, and 6 adversarial tests |

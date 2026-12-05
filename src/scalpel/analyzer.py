@@ -1577,7 +1577,7 @@ class StaticAnalyzer:
                 elif inst.kind == "call":
                     callee = str(inst.extra.get("callee", ""))
 
-                    if callee == "fistful_assert" and len(inst.args) >= 1:
+                    if callee == "scalpel_assert" and len(inst.args) >= 1:
                         cond = inst.args[0]
                         w_sink = []
                         prod = qprod(cond, witness_sink=w_sink)
@@ -1610,7 +1610,7 @@ class StaticAnalyzer:
                             )
                         )
 
-                    elif callee == "fistful_check_aligned" and len(inst.args) >= 2:
+                    elif callee == "scalpel_check_aligned" and len(inst.args) >= 2:
                         addr, align_v = inst.args[0], inst.args[1]
                         w_sink = []
                         prod = qprod(addr, witness_sink=w_sink)
@@ -1657,7 +1657,7 @@ class StaticAnalyzer:
                             )
                         )
 
-                    elif callee == "fistful_check_bounds" and len(inst.args) >= 2:
+                    elif callee == "scalpel_check_bounds" and len(inst.args) >= 2:
                         idx_v, lim_v = inst.args[0], inst.args[1]
                         w_sink = []
                         prod = qprod(idx_v, witness_sink=w_sink)
@@ -1704,7 +1704,7 @@ class StaticAnalyzer:
                             )
                         )
 
-                    elif callee == "fistful_check_nonneg" and len(inst.args) >= 1:
+                    elif callee == "scalpel_check_nonneg" and len(inst.args) >= 1:
                         val_v = inst.args[0]
                         w_sink = []
                         prod = qprod(val_v, witness_sink=w_sink)
@@ -1740,8 +1740,8 @@ class StaticAnalyzer:
                     elif (
                         callee
                         in (
-                            "fistful_check_no_uoverflow_add",
-                            "fistful_check_no_soverflow_add",
+                            "scalpel_check_no_uoverflow_add",
+                            "scalpel_check_no_soverflow_add",
                         )
                         and len(inst.args) >= 2
                     ):
@@ -1754,7 +1754,7 @@ class StaticAnalyzer:
                         w = a_v.width
                         if bb_unreachable or pa.is_bottom or pb.is_bottom:
                             status = "unreachable"
-                        elif callee == "fistful_check_no_uoverflow_add":
+                        elif callee == "scalpel_check_no_uoverflow_add":
                             status = "safe" if (pa.ucr.hi + pb.ucr.hi <= bitmask(w)) else "alarm"
                         else:
                             lo = pa.scr.lo + pb.scr.lo

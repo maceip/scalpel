@@ -640,7 +640,7 @@ class TableLibrary:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": "fistful.tables.v1",
+            "schema": "scalpel.tables.v1",
             "summary": self._raw_summary(),
             "tables": [t.to_dict() for t in self.tables],
         }

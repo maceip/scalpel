@@ -1,4 +1,4 @@
-"""Command-line interface for Fistful (SimplyTheBest for Static Analysis)."""
+"""Command-line interface for Scalpel (SimplyTheBest for Static Analysis)."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def _print_pipeline_summary(res: PipelineResult, *, max_diag: int = 8) -> None:
     use_color = sys.stdout.isatty()
 
     print("=" * 80)
-    print("  FISTFUL — Profile-Guided Abstract Transformer Synthesis for Static Analysis")
+    print("  SCALPEL — Profile-Guided Abstract Transformer Synthesis for Static Analysis")
     print("  (SimplyTheBest, POPL 2027 · Bitwuzla SMT · 2w-Bit Independent Auditor)")
     print("=" * 80)
     print()
@@ -188,10 +188,10 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
         res.library.save_json(out_dir / "tables.json")
-        (out_dir / "fistful_tables.h").write_text(
+        (out_dir / "scalpel_tables.h").write_text(
             export_c_header(res.library), encoding="utf-8"
         )
-        (out_dir / "fistful_tables.rs").write_text(
+        (out_dir / "scalpel_tables.rs").write_text(
             export_rust_module(res.library), encoding="utf-8"
         )
         (out_dir / "results.sarif").write_text(
@@ -203,7 +203,7 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         (out_dir / "report.html").write_text(export_html_report(res), encoding="utf-8")
         print(
             f"Artifacts written to {out_dir}/ "
-            f"(tables.json, fistful_tables.h, fistful_tables.rs, results.sarif, "
+            f"(tables.json, scalpel_tables.h, scalpel_tables.rs, results.sarif, "
             f"report.json, report.html)"
         )
 
@@ -273,7 +273,7 @@ def cmd_verify_completeness(args: argparse.Namespace) -> int:
         f"at bitwidth {args.width}..."
     )
     payload: dict[str, Any] = {
-        "schema": "fistful.completeness.v1",
+        "schema": "scalpel.completeness.v1",
         "width": summary.width,
         "entries_checked": summary.entries_checked,
         "total_concrete_evaluations": summary.total_concrete_evaluations,
@@ -312,7 +312,7 @@ def cmd_audit_tables(args: argparse.Namespace) -> int:
     expected_total = lib.total_rows + lib.total_parametric_rules
     ok = failed == 0 and verified == expected_total and expected_total > 0
     payload: dict[str, Any] = {
-        "schema": "fistful.live-smt-audit.v1",
+        "schema": "scalpel.live-smt-audit.v1",
         "tables_sha256": file_sha256,
         "total_tables": len(lib.tables),
         "total_rows": lib.total_rows,
@@ -375,7 +375,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
         zero_fn = len(base_keys) > 0 and len(missed_keys) == 0
 
         bug_payload = {
-            "schema": "fistful.bug_suite.v1",
+            "schema": "scalpel.bug_suite.v1",
             "suite": str(bug_file.name),
             "tables_sha256": res.library.sha256(),
             "library_tables": len(res.library.tables),
@@ -414,10 +414,10 @@ def cmd_demo(args: argparse.Namespace) -> int:
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
         res.library.save_json(out_dir / "tables.json")
-        (out_dir / "fistful_tables.h").write_text(
+        (out_dir / "scalpel_tables.h").write_text(
             export_c_header(res.library), encoding="utf-8"
         )
-        (out_dir / "fistful_tables.rs").write_text(
+        (out_dir / "scalpel_tables.rs").write_text(
             export_rust_module(res.library), encoding="utf-8"
         )
         (out_dir / "results.sarif").write_text(
@@ -441,7 +441,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="fistful",
+        prog="scalpel",
         description=(
             "Profile-guided abstract transformer synthesis for static analysis "
             "(SimplyTheBest, POPL 2027)"

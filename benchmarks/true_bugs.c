@@ -4,8 +4,8 @@
  */
 #include <stdint.h>
 
-extern void fistful_assert(int cond);
-extern void fistful_check_aligned(uint32_t addr, uint32_t align);
+extern void scalpel_assert(int cond);
+extern void scalpel_check_aligned(uint32_t addr, uint32_t align);
 
 uint32_t bug_oob_off_by_one(uint32_t x, uint32_t v) {
     uint32_t buf[16];
@@ -30,13 +30,13 @@ uint32_t bug_shift_ub_32(uint32_t word, uint32_t k) {
 uint32_t bug_insufficient_alignment(uint32_t x) {
     /* BUG: x - (x % 4) is only 4-byte aligned, NOT 8-byte aligned! */
     uint32_t a = x - (x % 4u);
-    fistful_check_aligned(a, 8u);
+    scalpel_check_aligned(a, 8u);
     return a;
 }
 
 uint32_t bug_false_assertion(uint32_t x) {
     /* BUG: x & (x - 1) is NOT always zero (e.g. x = 3 -> 2). */
     uint32_t cleared = x & (x - 1u);
-    fistful_assert(cleared == 0u);
+    scalpel_assert(cleared == 0u);
     return cleared;
 }

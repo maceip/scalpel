@@ -56,7 +56,7 @@ function buildRealTableJson(opts?: {
     : [entry1];
 
   const payload = {
-    schema: "fistful.tables.v1",
+    schema: "scalpel.tables.v1",
     summary: {
       total_parametric_rules: 0,
       total_rows: entries.length,
@@ -116,7 +116,7 @@ function makeValidFixtures() {
     },
   });
   const bugs = parseBugSuiteReport({
-    schema: "fistful.bug_suite.v1",
+    schema: "scalpel.bug_suite.v1",
     suite: "true_bugs.c",
     tables_sha256: tables.sha256,
     library_tables: 1,
@@ -131,7 +131,7 @@ function makeValidFixtures() {
     zero_false_negatives: true,
   });
   const completeness = parseCompletenessReport({
-    schema: "fistful.completeness.v1",
+    schema: "scalpel.completeness.v1",
     width: 3,
     entries_checked: 32,
     total_concrete_evaluations: 450_000,
@@ -146,7 +146,7 @@ describe("@gdp-ts/core static analysis release proof gate", () => {
   it("mints all four proofs via live Bitwuzla audit and SHA-256 binding for valid evidence", () => {
     const { tables, report, bugs, completeness } = makeValidFixtures();
     const cert = verifyStaticAnalysisBundle(tables, report, bugs, completeness);
-    assert.equal(cert.schema, "fistful.gdp-release-certificate.v1");
+    assert.equal(cert.schema, "scalpel.gdp-release-certificate.v1");
     assert.equal(cert.tablesSha256, tables.sha256);
     assert.deepEqual(cert.proofs, {
       smtSoundness: "SmtSoundnessVerified",
@@ -186,7 +186,7 @@ describe("@gdp-ts/core static analysis release proof gate", () => {
       },
     });
     const matchingBugs = parseBugSuiteReport({
-      schema: "fistful.bug_suite.v1",
+      schema: "scalpel.bug_suite.v1",
       suite: "true_bugs.c",
       tables_sha256: forgedTables.sha256,
       library_tables: 1,
@@ -211,7 +211,7 @@ describe("@gdp-ts/core static analysis release proof gate", () => {
   it("rejects CompletenessReport if exhaustive_enumerated is false or evaluations too low", () => {
     const { tables, report, bugs } = makeValidFixtures();
     const shortcutComp = parseCompletenessReport({
-      schema: "fistful.completeness.v1",
+      schema: "scalpel.completeness.v1",
       width: 3,
       entries_checked: 32,
       total_concrete_evaluations: 500,
@@ -255,7 +255,7 @@ describe("@gdp-ts/core static analysis release proof gate", () => {
     const { tables, report, completeness } = makeValidFixtures();
     const swappedBugKeys = [...SIX_BUG_KEYS.slice(0, 5), "spurious_other_fn:99:buffer-oob:%x"];
     const sneakyBugs = parseBugSuiteReport({
-      schema: "fistful.bug_suite.v1",
+      schema: "scalpel.bug_suite.v1",
       suite: "true_bugs.c",
       tables_sha256: tables.sha256,
       library_tables: 1,
@@ -278,7 +278,7 @@ describe("@gdp-ts/core static analysis release proof gate", () => {
   it("rejects bug_suite.json bound to a different tables_sha256", () => {
     const { tables, report, completeness } = makeValidFixtures();
     const unboundBugs = parseBugSuiteReport({
-      schema: "fistful.bug_suite.v1",
+      schema: "scalpel.bug_suite.v1",
       suite: "true_bugs.c",
       tables_sha256: "b".repeat(64),
       library_tables: 1,

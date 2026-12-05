@@ -32,7 +32,7 @@ export interface TableRecord {
 
 export interface TableArtifact {
   readonly [TABLE_BRAND]: "TableArtifact";
-  readonly schema: "fistful.tables.v1";
+  readonly schema: "scalpel.tables.v1";
   readonly sha256: string;
   readonly rawText: string;
   readonly totalTables: number;
@@ -42,7 +42,7 @@ export interface TableArtifact {
 }
 
 export interface LiveSmtAuditResult {
-  readonly schema: "fistful.live-smt-audit.v1";
+  readonly schema: "scalpel.live-smt-audit.v1";
   readonly tablesSha256: string;
   readonly totalTables: number;
   readonly totalRows: number;
@@ -72,7 +72,7 @@ export interface PipelineReport {
 
 export interface BugSuiteReport {
   readonly [BUG_SUITE_BRAND]: "BugSuiteReport";
-  readonly schema: "fistful.bug_suite.v1";
+  readonly schema: "scalpel.bug_suite.v1";
   readonly suite: string;
   readonly tablesSha256: string;
   readonly libraryTables: number;
@@ -89,7 +89,7 @@ export interface BugSuiteReport {
 
 export interface CompletenessReport {
   readonly [COMPLETENESS_BRAND]: "CompletenessReport";
-  readonly schema: "fistful.completeness.v1";
+  readonly schema: "scalpel.completeness.v1";
   readonly width: number;
   readonly entriesChecked: number;
   readonly totalConcreteEvaluations: number;
@@ -99,7 +99,7 @@ export interface CompletenessReport {
 }
 
 export interface ReleaseCertificate {
-  readonly schema: "fistful.gdp-release-certificate.v1";
+  readonly schema: "scalpel.gdp-release-certificate.v1";
   readonly generatedAt: string;
   readonly tablesSha256: string;
   readonly proofs: {
@@ -175,7 +175,7 @@ export function parseTableArtifactFromText(rawText: string): TableArtifact {
   const computedSha256 = sha256Hex(rawText);
   const obj = asRecord(raw, "tables.json");
   const schema = asString(obj["schema"], "tables.schema");
-  if (schema !== "fistful.tables.v1") {
+  if (schema !== "scalpel.tables.v1") {
     throw new Error(`Unsupported tables schema: ${schema}`);
   }
   const summary = asRecord(obj["summary"], "tables.summary");
@@ -228,7 +228,7 @@ export function parseTableArtifactFromText(rawText: string): TableArtifact {
   });
 
   return {
-    schema: "fistful.tables.v1",
+    schema: "scalpel.tables.v1",
     sha256: computedSha256,
     rawText,
     totalTables: asNumber(summary["total_tables"], "tables.summary.total_tables"),
@@ -244,11 +244,11 @@ export function parseTableArtifactFromText(rawText: string): TableArtifact {
 export function parseLiveSmtAuditResult(rawText: string): LiveSmtAuditResult {
   const obj = asRecord(JSON.parse(rawText) as unknown, "live-smt-audit");
   const schema = asString(obj["schema"], "live-smt-audit.schema");
-  if (schema !== "fistful.live-smt-audit.v1") {
+  if (schema !== "scalpel.live-smt-audit.v1") {
     throw new Error(`Unsupported live audit schema: ${schema}`);
   }
   return {
-    schema: "fistful.live-smt-audit.v1",
+    schema: "scalpel.live-smt-audit.v1",
     tablesSha256: asSha256(obj["tables_sha256"], "live-smt-audit.tables_sha256"),
     totalTables: asNumber(obj["total_tables"], "live-smt-audit.total_tables"),
     totalRows: asNumber(obj["total_rows"], "live-smt-audit.total_rows"),
@@ -299,11 +299,11 @@ export function parsePipelineReport(raw: unknown): PipelineReport {
 export function parseBugSuiteReport(raw: unknown): BugSuiteReport {
   const obj = asRecord(raw, "bug_suite.json");
   const schema = asString(obj["schema"], "bug_suite.schema");
-  if (schema !== "fistful.bug_suite.v1") {
+  if (schema !== "scalpel.bug_suite.v1") {
     throw new Error(`Unsupported bug suite schema: ${schema}`);
   }
   return {
-    schema: "fistful.bug_suite.v1",
+    schema: "scalpel.bug_suite.v1",
     suite: asString(obj["suite"], "bug_suite.suite"),
     tablesSha256: asSha256(obj["tables_sha256"], "bug_suite.tables_sha256"),
     libraryTables: asNumber(obj["library_tables"], "bug_suite.library_tables"),
@@ -325,12 +325,12 @@ export function parseBugSuiteReport(raw: unknown): BugSuiteReport {
 export function parseCompletenessReport(raw: unknown): CompletenessReport {
   const obj = asRecord(raw, "completeness.json");
   const schema = asString(obj["schema"], "completeness.schema");
-  if (schema !== "fistful.completeness.v1") {
+  if (schema !== "scalpel.completeness.v1") {
     throw new Error(`Unsupported completeness schema: ${schema}`);
   }
   const errors = asStringArray(obj["errors"], "completeness.errors");
   return {
-    schema: "fistful.completeness.v1",
+    schema: "scalpel.completeness.v1",
     width: asNumber(obj["width"], "completeness.width"),
     entriesChecked: asNumber(obj["entries_checked"], "completeness.entries_checked"),
     totalConcreteEvaluations: asNumber(

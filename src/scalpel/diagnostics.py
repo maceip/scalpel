@@ -1,5 +1,5 @@
 """Compiler-grade (`rustc` / `ariadne`-style) source-snippet & proof-witness diagnostics
-plus self-contained interactive HTML report generation for Fistful static analysis.
+plus self-contained interactive HTML report generation for Scalpel static analysis.
 """
 
 from __future__ import annotations

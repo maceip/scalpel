@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from fistful.completeness import (
+from scalpel.completeness import (
     reduce_and_canonicalize_patterns,
     reduce_pattern,
     verify_completeness_table_detailed,
     verify_op_completeness,
 )
-from fistful.domains import DomainKind
-from fistful.ir import Op, PatternBuilder, canonicalize_pattern, match_pattern
+from scalpel.domains import DomainKind
+from scalpel.ir import Op, PatternBuilder, canonicalize_pattern, match_pattern
 
 
 def test_paper_example1_cut_complete_producer() -> None:

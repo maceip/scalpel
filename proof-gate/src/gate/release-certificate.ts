@@ -24,7 +24,7 @@ export function emitVerifiedReleaseCertificate<T, R, B, C>(
   proofs: StaticAnalysisReleaseProof<T, R, B, C>,
 ): ReleaseCertificate {
   return {
-    schema: "fistful.gdp-release-certificate.v1",
+    schema: "scalpel.gdp-release-certificate.v1",
     generatedAt: new Date().toISOString(),
     tablesSha256: tables.value.sha256,
     proofs: {

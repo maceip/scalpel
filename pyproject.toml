@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "fistful"
+name = "scalpel"
 version = "0.1.0"
 description = "Profile-guided abstract transformer synthesis for static analysis (SimplyTheBest, POPL 2027)"
 readme = "README.md"
@@ -21,7 +21,7 @@ dev = [
 ]
 
 [project.scripts]
-fistful = "fistful.cli:main"
+scalpel = "scalpel.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

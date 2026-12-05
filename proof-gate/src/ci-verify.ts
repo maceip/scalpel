@@ -1,8 +1,8 @@
 /**
  * Live CI proof-carrying static analysis verification runner.
  *
- * Reads artifacts produced by `fistful demo --out <dir>` and
- * `fistful verify-completeness --json <dir>/completeness.json`, binds each
+ * Reads artifacts produced by `scalpel demo --out <dir>` and
+ * `scalpel verify-completeness --json <dir>/completeness.json`, binds each
  * artifact to an opaque compile-time name via `@gdp-ts/core`'s `name()`, runs
  * all four trusted provers (including live Bitwuzla + 2w-bit LangRef SMT re-audit
  * and SHA-256 cross-artifact verification), and emits `<dir>/gdp-release-certificate.json`.

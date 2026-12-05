@@ -1,8 +1,8 @@
 /* Math kernel clamping, non-zero divisor guards, and bounded LUT lookups. */
 #include <stdint.h>
 
-extern void fistful_check_bounds(uint32_t idx, uint32_t limit);
-extern void fistful_check_aligned(uint32_t addr, uint32_t align);
+extern void scalpel_check_bounds(uint32_t idx, uint32_t limit);
+extern void scalpel_check_aligned(uint32_t addr, uint32_t align);
 
 uint32_t clamped_lut_16(uint32_t x, uint32_t v) {
     uint32_t lut[16];
@@ -23,12 +23,12 @@ uint32_t clamped_shift_right(uint32_t x, uint32_t k) {
 
 uint32_t stride_align_4(uint32_t n) {
     uint32_t a = n ^ (n & 3u);
-    fistful_check_aligned(a, 4u);
+    scalpel_check_aligned(a, 4u);
     return a;
 }
 
 uint32_t upper_clamped_index(uint32_t i) {
     uint32_t safe_i = (i >= 64u) ? 63u : i;
-    fistful_check_bounds(safe_i, 64u);
+    scalpel_check_bounds(safe_i, 64u);
     return safe_i;
 }

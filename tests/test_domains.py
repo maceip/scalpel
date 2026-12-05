@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from fistful.domains import (
+from scalpel.domains import (
     KnownBits,
     ReducedProduct,
     SConstRange,

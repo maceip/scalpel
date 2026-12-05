@@ -94,7 +94,7 @@ class PipelineResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": "fistful.report.v1",
+            "schema": "scalpel.report.v1",
             "baseline": {
                 "total_checks": self.baseline.total_checks,
                 "safe": len(self.baseline.safe_checks),

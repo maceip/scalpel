@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from fistful.audit import IndependentSoundnessAuditor
-from fistful.base_transformers import eval_sequential_base
-from fistful.domains import DomainKind, KnownBits, UConstRange
-from fistful.ir import Op, PatternBuilder
-from fistful.smt import ParametricRule, ParametricRuleKind, SMTSynthesizer
-from fistful.tables import (
+from scalpel.audit import IndependentSoundnessAuditor
+from scalpel.base_transformers import eval_sequential_base
+from scalpel.domains import DomainKind, KnownBits, UConstRange
+from scalpel.ir import Op, PatternBuilder
+from scalpel.smt import ParametricRule, ParametricRuleKind, SMTSynthesizer
+from scalpel.tables import (
     LookupTableTransformer,
     TableEntry,
     prune_cross_pattern,

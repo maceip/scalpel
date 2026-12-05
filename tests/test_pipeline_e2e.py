@@ -7,12 +7,12 @@ import re
 import shutil
 import subprocess
 
-from fistful.analyzer import StaticAnalyzer
-from fistful.codegen import export_c_header, export_rust_module, export_sarif
-from fistful.diagnostics import export_html_report, format_finding_rustc
-from fistful.llvm_parser import compile_c_to_ir, load_ir_file, parse_llvm_ir
-from fistful.pipeline import PipelineConfig, run_pipeline
-from fistful.tables import TableLibrary
+from scalpel.analyzer import StaticAnalyzer
+from scalpel.codegen import export_c_header, export_rust_module, export_sarif
+from scalpel.diagnostics import export_html_report, format_finding_rustc
+from scalpel.llvm_parser import compile_c_to_ir, load_ir_file, parse_llvm_ir
+from scalpel.pipeline import PipelineConfig, run_pipeline
+from scalpel.tables import TableLibrary
 
 BENCH_DIR = Path(__file__).resolve().parents[1] / "benchmarks"
 
@@ -57,9 +57,9 @@ def test_e2e_pipeline_eliminates_all_safe_false_positives_and_executes_c_and_rus
 
     # Compile AND EXECUTE exported C99 header (testing lookup + bottom lattice laws!)
     c_src = export_c_header(res.library)
-    c_hdr = tmp_path / "fistful_tables.h"
+    c_hdr = tmp_path / "scalpel_tables.h"
     c_hdr.write_text(c_src, encoding="utf-8")
-    m_fn = re.search(r"static inline fistful_kb_t (pat_\d+_kb_w32_sub_x0_urem_x0_x1_lookup)\(", c_src)
+    m_fn = re.search(r"static inline scalpel_kb_t (pat_\d+_kb_w32_sub_x0_urem_x0_x1_lookup)\(", c_src)
     assert m_fn is not None, "Expected generated C lookup for sub(x0, urem(x0, x1))"
     c_lookup_fn = m_fn.group(1)
 
@@ -67,20 +67,20 @@ def test_e2e_pipeline_eliminates_all_safe_false_positives_and_executes_c_and_rus
     c_driver.write_text(
         f"""
 #include <assert.h>
-#include "fistful_tables.h"
+#include "scalpel_tables.h"
 int main(void) {{
-    fistful_ucr_t ucr_bot = {{ 1ULL, 0ULL, true }};
-    fistful_ucr_t ucr_rng = {{ 10ULL, 20ULL, false }};
-    assert(fistful_ucr_leq(ucr_bot, ucr_rng));
-    assert(!fistful_ucr_leq(ucr_rng, ucr_bot));
+    scalpel_ucr_t ucr_bot = {{ 1ULL, 0ULL, true }};
+    scalpel_ucr_t ucr_rng = {{ 10ULL, 20ULL, false }};
+    assert(scalpel_ucr_leq(ucr_bot, ucr_rng));
+    assert(!scalpel_ucr_leq(ucr_rng, ucr_bot));
 
-    fistful_kb_t kb_noncanon_bot = {{ 1ULL, 1ULL }};
-    fistful_kb_t kb_even = {{ 2ULL, 0ULL }};
-    assert(fistful_kb_leq(kb_noncanon_bot, kb_even));
+    scalpel_kb_t kb_noncanon_bot = {{ 1ULL, 1ULL }};
+    scalpel_kb_t kb_even = {{ 2ULL, 0ULL }};
+    assert(scalpel_kb_leq(kb_noncanon_bot, kb_even));
 
-    fistful_kb_t top = {{ 0ULL, 0ULL }};
-    fistful_kb_t mult8 = {{ 7ULL, 0ULL }};
-    fistful_kb_t out = {c_lookup_fn}(top, mult8);
+    scalpel_kb_t top = {{ 0ULL, 0ULL }};
+    scalpel_kb_t mult8 = {{ 7ULL, 0ULL }};
+    scalpel_kb_t out = {c_lookup_fn}(top, mult8);
     assert((out.zeros & 7ULL) == 7ULL);
     return 0;
 }}
@@ -112,10 +112,10 @@ int main(void) {{
     rs_src = export_rust_module(res.library)
     assert "#![no_std]" in rs_src
     assert "clippy::all" not in rs_src
-    rs_mod = tmp_path / "fistful_tables.rs"
+    rs_mod = tmp_path / "scalpel_tables.rs"
     rs_mod.write_text(rs_src, encoding="utf-8")
     if shutil.which("rustc"):
-        rlib_path = tmp_path / "libfistful_tables.rlib"
+        rlib_path = tmp_path / "libscalpel_tables.rlib"
         proc_rs = subprocess.run(
             [
                 "rustc",
@@ -138,8 +138,8 @@ int main(void) {{
         rs_driver = tmp_path / "rs_driver.rs"
         rs_driver.write_text(
             f"""
-extern crate fistful_tables;
-use fistful_tables::{{KnownBits, UConstRange, {c_lookup_fn}}};
+extern crate scalpel_tables;
+use scalpel_tables::{{KnownBits, UConstRange, {c_lookup_fn}}};
 fn main() {{
     assert!(UConstRange::BOTTOM.leq(UConstRange {{ lo: 10, hi: 20, is_bottom: false }}));
     let noncanon_bot = KnownBits {{ zeros: 1, ones: 1 }};
@@ -157,7 +157,7 @@ fn main() {{
                 "2021",
                 str(rs_driver),
                 "--extern",
-                f"fistful_tables={rlib_path}",
+                f"scalpel_tables={rlib_path}",
                 "-o",
                 str(tmp_path / "rs_driver"),
             ],
@@ -197,7 +197,7 @@ def test_soundness_regressions_loops_undef_wraparound_and_cfg(tmp_path: Path) ->
     c_loop = tmp_path / "loop_oob.c"
     c_loop.write_text(
         """
-extern void fistful_check_bounds(unsigned int idx, unsigned int limit);
+extern void scalpel_check_bounds(unsigned int idx, unsigned int limit);
 int bug_loop_oob(int cond, unsigned int dyn_n) {
     int buf[4];
     int i = 0;
@@ -208,7 +208,7 @@ int bug_loop_oob(int cond, unsigned int dyn_n) {
     if (cond) { j = 99; }
     buf[j] = 7;
 
-    fistful_check_bounds((unsigned int)i, dyn_n);
+    scalpel_check_bounds((unsigned int)i, dyn_n);
     return buf[i];
 }
 """,
@@ -222,11 +222,11 @@ int bug_loop_oob(int cond, unsigned int dyn_n) {
     c_ov = tmp_path / "signed_wrap.c"
     c_ov.write_text(
         """
-extern void fistful_check_nonneg(int val);
+extern void scalpel_check_nonneg(int val);
 int bug_signed_wrap(int x) {
     int clamped = (x >= 0) ? x : 0;
     int wrapped = clamped + 1;
-    fistful_check_nonneg(wrapped);
+    scalpel_check_nonneg(wrapped);
     return wrapped;
 }
 """,
@@ -238,13 +238,13 @@ int bug_signed_wrap(int x) {
 
     # 3. LLVM `undef`/`poison` + non-zero outer GEP index `(&buf)[2][0]` MUST alarm!
     ir_bugs = """
-declare void @fistful_check_aligned(i32, i32)
+declare void @scalpel_check_aligned(i32, i32)
 define i32 @bug_undef_and_outer_gep() {
 entry:
   %buf = alloca [4 x i32], align 16
   %p1 = getelementptr inbounds [4 x i32], ptr %buf, i64 0, i64 undef
   %p2 = getelementptr inbounds [4 x i32], ptr %buf, i64 2, i64 0
-  call void @fistful_check_aligned(i32 poison, i32 64)
+  call void @scalpel_check_aligned(i32 poison, i32 64)
   ret i32 0
 }
 """
@@ -257,17 +257,17 @@ entry:
         """
 #include <stdint.h>
 extern void side_effect(void);
-extern void fistful_check_aligned(uint32_t addr, uint32_t align);
-extern void fistful_check_bounds(uint32_t idx, uint32_t limit);
+extern void scalpel_check_aligned(uint32_t addr, uint32_t align);
+extern void scalpel_check_bounds(uint32_t idx, uint32_t limit);
 
 uint32_t safe_relational_and_bitmask(uint32_t idx, uint32_t len, uint32_t addr) {
     uint32_t buf[32];
     if (len >= 1u && len <= 32u && idx < len) {
-        fistful_check_bounds(idx, len);
+        scalpel_check_bounds(idx, len);
         buf[idx] = addr;
     }
     if ((addr & 7u) == 0u) {
-        fistful_check_aligned(addr, 8u);
+        scalpel_check_aligned(addr, 8u);
     }
     uint32_t r;
     if (idx < 16u) {
@@ -302,14 +302,14 @@ uint32_t safe_relational_and_bitmask(uint32_t idx, uint32_t len, uint32_t addr) 
     c_rel_loop.write_text(
         """
 #include <stdint.h>
-extern void fistful_check_bounds(uint32_t idx, uint32_t limit);
+extern void scalpel_check_bounds(uint32_t idx, uint32_t limit);
 void check_loop_relational(uint32_t n) {
     uint32_t i = 0u;
     while (i < n) {
-        fistful_check_bounds(i, n);
+        scalpel_check_bounds(i, n);
         i = i + 1u;
     }
-    fistful_check_bounds(i, n);
+    scalpel_check_bounds(i, n);
 }
 """,
         encoding="utf-8",
@@ -366,7 +366,7 @@ def test_rustc_diagnostics_source_mapping_sarif_and_html() -> None:
         assert item.baseline_abstract_value != ""
         rendered = format_finding_rustc(item)
         assert f"allocator_align.c:{item.line_no}:{item.col_no}" in rendered
-        assert "fistful_check_aligned(" in rendered
+        assert "scalpel_check_aligned(" in rendered
         assert "^" in rendered
         assert "= baseline :" in rendered
         assert "= witness  :" in rendered
@@ -375,7 +375,7 @@ def test_rustc_diagnostics_source_mapping_sarif_and_html() -> None:
     results = sarif["runs"][0]["results"]
     assert len(results) == len(res.deployed.safe_checks)
     assert any(
-        "fistful_check_aligned" in r["locations"][0]["physicalLocation"]["region"]["snippet"]["text"]
+        "scalpel_check_aligned" in r["locations"][0]["physicalLocation"]["region"]["snippet"]["text"]
         and len(r["properties"].get("witnessRules", [])) >= 1
         for r in results
     )

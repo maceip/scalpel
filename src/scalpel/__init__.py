@@ -1,4 +1,4 @@
-"""Fistful: Profile-Guided Abstract Transformer Synthesis for Static Analysis.
+"""Scalpel: Profile-Guided Abstract Transformer Synthesis for Static Analysis.
 
 Implements the SimplyTheBest methodology from:
   Dominic Kennedy, Xuanyu Peng, Yuyou Fan, John Regehr, Loris D'Antoni,

@@ -1,8 +1,8 @@
 /* Bit-manipulation, lookup-table indexing, and overflow-free idioms. */
 #include <stdint.h>
 
-extern void fistful_check_aligned(uint32_t addr, uint32_t align);
-extern void fistful_check_no_uoverflow_add(uint32_t a, uint32_t b);
+extern void scalpel_check_aligned(uint32_t addr, uint32_t align);
+extern void scalpel_check_no_uoverflow_add(uint32_t a, uint32_t b);
 
 uint32_t sbox_lookup(uint32_t key, uint32_t val) {
     uint32_t sbox[256];
@@ -24,6 +24,6 @@ uint32_t safe_modulo_guard(uint32_t x, uint32_t mod) {
 
 uint32_t masked_word_align(uint32_t ptr_off) {
     uint32_t aligned = ptr_off - (ptr_off & 31u);
-    fistful_check_aligned(aligned, 32u);
+    scalpel_check_aligned(aligned, 32u);
     return aligned;
 }

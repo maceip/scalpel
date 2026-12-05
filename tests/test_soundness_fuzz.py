@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import random
 
-from fistful.audit import IndependentSoundnessAuditor
-from fistful.base_transformers import eval_base_op
-from fistful.domains import (
+from scalpel.audit import IndependentSoundnessAuditor
+from scalpel.base_transformers import eval_base_op
+from scalpel.domains import (
     DomainKind,
     DomainVal,
     KnownBits,
     SConstRange,
     UConstRange,
 )
-from fistful.ir import NodeType, Op, PatternBuilder, eval_concrete_op, eval_concrete_pattern, op_arg_types
-from fistful.smt import SMTSynthesizer
+from scalpel.ir import NodeType, Op, PatternBuilder, eval_concrete_op, eval_concrete_pattern, op_arg_types
+from scalpel.smt import SMTSynthesizer
 
 
 def _random_domain_val(rng: random.Random, domain: DomainKind, width: int) -> DomainVal:
