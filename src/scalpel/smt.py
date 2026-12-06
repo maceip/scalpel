@@ -12,9 +12,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import bitwuzla as bz
+
+if TYPE_CHECKING:
+    from .domains import ReducedProduct
+    from .llvm_parser import IRInst, IRValue
 
 from .domains import (
     DomainKind,
@@ -946,3 +950,150 @@ class SMTSynthesizer:
             solver.assert_formula(enc.encode_membership(in_terms[inp.name], aval))
         solver.assert_formula(tm.mk_term(bz.Kind.NOT, [enc.encode_membership(out_term, output)]))
         return bool(solver.check_sat() == bz.Result.UNSAT)
+
+    def solve_concrete_counterexample(
+        self,
+        target: IRValue,
+        def_map: dict[str, IRInst],
+        block_facts: dict[str, ReducedProduct],
+        var_names: dict[str, str],
+        failure_kind: str,
+        *,
+        limit: int = 0,
+        align: int = 1,
+        var_limit: IRValue | None = None,
+    ) -> dict[str, Any] | None:
+        """Use Bitwuzla to find a real concrete input assignment triggering an alarm."""
+        from .llvm_parser import ConstInt, SSARef, UndefVal
+
+        if target.width <= 0:
+            return None
+
+        tm = bz.TermManager()
+        enc = BitwuzlaEncoder(tm, target.width)
+        solver = self._new_solver(tm)
+        term_cache: dict[tuple[str, int], bz.Term] = {}
+        leaf_terms: list[tuple[str, str, int, bz.Term]] = []
+        visiting: set[str] = set()
+
+        def encode_val(v: IRValue, depth: int) -> bz.Term:
+            vw = v.width if v.width > 0 else 64
+            if isinstance(v, ConstInt):
+                return tm.mk_bv_value(tm.mk_bv_sort(vw), str(to_unsigned(v.value, vw)), 10)
+            if isinstance(v, UndefVal):
+                key = (f"__undef_{id(v)}", vw)
+                if key not in term_cache:
+                    t = tm.mk_const(tm.mk_bv_sort(vw), f"undef_{len(leaf_terms)}")
+                    term_cache[key] = t
+                    leaf_terms.append(("undef", str(v), vw, t))
+                return term_cache[key]
+
+            assert isinstance(v, SSARef)
+            key = (v.name, vw)
+            if key in term_cache:
+                return term_cache[key]
+
+            def make_leaf(tag: str | None = None) -> bz.Term:
+                disp = tag or var_names.get(v.name, v.name.lstrip("%"))
+                t = tm.mk_const(tm.mk_bv_sort(vw), f"v_{len(leaf_terms)}_{disp}")
+                term_cache[key] = t
+                leaf_terms.append((v.name, disp, vw, t))
+                if v.name in block_facts and block_facts[v.name].width == vw:
+                    bf = block_facts[v.name]
+                    solver.assert_formula(enc.encode_membership(t, bf.kb))
+                    solver.assert_formula(enc.encode_membership(t, bf.ucr))
+                    solver.assert_formula(enc.encode_membership(t, bf.scr))
+                return t
+
+            if depth > 8 or v.name in visiting:
+                return make_leaf()
+            inst = def_map.get(v.name)
+            if inst is None:
+                return make_leaf()
+
+            visiting.add(v.name)
+            res_t: bz.Term
+            if inst.kind == "cast_width" and inst.args:
+                src_v = inst.args[0]
+                src_w = int(inst.extra.get("src_width", src_v.width or vw))
+                dst_w = int(inst.extra.get("dst_width", vw))
+                cop = str(inst.extra.get("cast_op", "zext"))
+                st = encode_val(src_v, depth + 1)
+                if cop == "trunc" and dst_w < src_w:
+                    res_t = tm.mk_term(bz.Kind.BV_EXTRACT, [st], [dst_w - 1, 0])
+                elif cop == "zext" and dst_w > src_w:
+                    res_t = tm.mk_term(bz.Kind.BV_ZERO_EXTEND, [st], [dst_w - src_w])
+                elif cop == "sext" and dst_w > src_w:
+                    res_t = tm.mk_term(bz.Kind.BV_SIGN_EXTEND, [st], [dst_w - src_w])
+                else:
+                    res_t = st
+            elif inst.kind == "op" and inst.op is not None:
+                op_args = tuple(encode_val(a, depth + 1) for a in inst.args)
+                res_t, ok_cond = enc.encode_op(inst.op, op_args)
+                solver.assert_formula(ok_cond)
+            else:
+                visiting.discard(v.name)
+                return make_leaf()
+
+            visiting.discard(v.name)
+            term_cache[key] = res_t
+            if v.name in block_facts and block_facts[v.name].width == vw:
+                bf = block_facts[v.name]
+                solver.assert_formula(enc.encode_membership(res_t, bf.kb))
+                solver.assert_formula(enc.encode_membership(res_t, bf.ucr))
+                solver.assert_formula(enc.encode_membership(res_t, bf.scr))
+            return res_t
+
+        target_t = encode_val(target, 0)
+        tw = target.width
+        sort_t = tm.mk_bv_sort(tw)
+        zero_t = tm.mk_bv_value(sort_t, "0", 10)
+        violation_desc = failure_kind
+
+        if failure_kind == "ge_limit":
+            lim_t = tm.mk_bv_value(sort_t, str(to_unsigned(limit, tw)), 10)
+            solver.assert_formula(tm.mk_term(bz.Kind.BV_UGE, [target_t, lim_t]))
+            violation_desc = f"value >= {limit} (bounds [0, {max(0, limit - 1)}])"
+        elif failure_kind == "ge_var_limit" and var_limit is not None:
+            lim_t = encode_val(var_limit, 0)
+            solver.assert_formula(tm.mk_term(bz.Kind.BV_UGE, [target_t, lim_t]))
+            lim_lbl = var_names.get(getattr(var_limit, "name", ""), str(var_limit))
+            violation_desc = f"index >= {lim_lbl}"
+        elif failure_kind == "eq_zero":
+            solver.assert_formula(tm.mk_term(bz.Kind.EQUAL, [target_t, zero_t]))
+            violation_desc = "divisor == 0"
+        elif failure_kind == "misaligned":
+            mask_t = tm.mk_bv_value(sort_t, str(to_unsigned(max(0, align - 1), tw)), 10)
+            masked = tm.mk_term(bz.Kind.BV_AND, [target_t, mask_t])
+            solver.assert_formula(tm.mk_term(bz.Kind.DISTINCT, [masked, zero_t]))
+            violation_desc = f"(addr & {max(0, align - 1)}) != 0"
+        elif failure_kind == "s_lt_zero":
+            solver.assert_formula(tm.mk_term(bz.Kind.BV_SLT, [target_t, zero_t]))
+            violation_desc = "signed value < 0"
+        elif failure_kind == "u_ge_width":
+            w_t = tm.mk_bv_value(sort_t, str(to_unsigned(limit, tw)), 10)
+            solver.assert_formula(tm.mk_term(bz.Kind.BV_UGE, [target_t, w_t]))
+            violation_desc = f"shift >= {limit}"
+        else:
+            return None
+
+        if solver.check_sat() != bz.Result.SAT:
+            return None
+
+        inputs_out: dict[str, int] = {}
+        for _, disp, vw, lt in leaf_terms:
+            val_u = int(solver.get_value(lt).value(10))
+            val_s = to_signed(val_u, vw)
+            inputs_out[disp] = val_s if val_s < 0 and failure_kind == "s_lt_zero" else val_u
+
+        checked_u = int(solver.get_value(target_t).value(10))
+        checked_val = (
+            to_signed(checked_u, tw)
+            if (failure_kind == "s_lt_zero" and to_signed(checked_u, tw) < 0)
+            else checked_u
+        )
+        return {
+            "inputs": inputs_out,
+            "checked_value": checked_val,
+            "violation": violation_desc,
+        }

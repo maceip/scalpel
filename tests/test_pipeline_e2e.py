@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 
 from scalpel.analyzer import StaticAnalyzer
+from scalpel.cli import main as cli_main
 from scalpel.codegen import export_c_header, export_rust_module, export_sarif
 from scalpel.diagnostics import export_html_report, format_finding_rustc
 from scalpel.llvm_parser import compile_c_to_ir, load_ir_file, parse_llvm_ir
+from scalpel.pages import generate_github_pages
 from scalpel.pipeline import PipelineConfig, run_pipeline
 from scalpel.tables import TableLibrary
 
@@ -391,4 +394,72 @@ def test_rustc_diagnostics_source_mapping_sarif_and_html() -> None:
     assert "PROVEN SAFE" in html_doc
     assert "TRUE BUG CAUGHT" in html_doc
     assert "SMT WITNESS" in html_doc
+    assert "Technique 1" in html_doc
+    assert "Technique 2" in html_doc
+    assert "Technique 5" in html_doc
+
+
+def test_bitwuzla_counterexample_assumptions_and_pages(tmp_path: Path) -> None:
+    """Verify real Bitwuzla CEX models, --assumptions precondition proving, and 5 rigged demos."""
+    bug_mod = load_ir_file(BENCH_DIR / "true_bugs.c")
+    rep = StaticAnalyzer(collect_traces=True).analyze_modules([bug_mod])
+
+    by_fn = {f.function: f for f in rep.alarms}
+    assert "bug_oob_off_by_one" in by_fn
+    oob_f = by_fn["bug_oob_off_by_one"]
+    assert oob_f.dag_trace is not None
+    assert len(oob_f.dag_trace["nodes"]) >= 1
+    assert oob_f.counterexample is not None
+    assert oob_f.counterexample["inputs"]["x"] == 16
+    assert "= counterexample :" in format_finding_rustc(oob_f)
+
+    assert "bug_div_by_zero" in by_fn
+    div_f = by_fn["bug_div_by_zero"]
+    assert div_f.counterexample is not None
+    assert div_f.counterexample["inputs"]["b"] == 0
+
+    # `--assumptions` CLI & StaticAnalyzer precondition proving
+    c_unguarded = tmp_path / "unguarded.c"
+    c_unguarded.write_text(
+        """#include <stdint.h>
+int read_slot(uint32_t idx) {
+    int buf[16] = {0};
+    return buf[idx];
+}
+""",
+        encoding="utf-8",
+    )
+    assump_path = tmp_path / "scalpel_assumptions.json"
+    assump_path.write_text(
+        json.dumps({"read_slot": {"idx": {"umin": 0, "umax": 15}}}),
+        encoding="utf-8",
+    )
+    assert cli_main(["analyze", str(c_unguarded)]) == 0
+    assert (
+        cli_main(
+            [
+                "analyze",
+                str(c_unguarded),
+                "--assumptions",
+                str(assump_path),
+                "--fail-on-alarm",
+            ]
+        )
+        == 0
+    )
+
+    # Generate all 5 real rigged C showcase demos for GitHub Pages
+    pages_dir = tmp_path / "pages_out"
+    index_path = generate_github_pages(pages_dir)
+    assert index_path.exists()
+    assert (pages_dir / ".nojekyll").exists()
+    pages_html = index_path.read_text(encoding="utf-8")
+    for idx in range(1, 6):
+        assert f"Obviously Rigged Demo #{idx}" in pages_html
+    assert "rigged_bit_strip_oob" in pages_html
+    assert "rigged_dag_precision" in pages_html
+    assert "rigged_bitwuzla_cex" in pages_html
+    assert "rigged_whatif_param" in pages_html
+    assert "rigged_cluster_c" in pages_html
+
 

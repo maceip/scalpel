@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scalpel · 5-Technique Static Analysis Visualization Showcase</title>
+<style>
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px; background: #0b0d10; color: #f5f5f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1140px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; color: #ffffff; }
+  h2 { margin: 26px 0 10px; font-size: 19px; color: #f8fafc; }
+  .sub {
+    color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px; margin-bottom: 20px;
+  }
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .stat { background: #14181f; border: 1px solid #262c36; border-radius: 8px; padding: 14px 16px; }
+  .stat-val { font-size: 26px; font-weight: 800; font-family: ui-monospace, monospace; }
+  .stat-lbl { font-size: 12px; color: #cbd5e1; margin-top: 4px; }
+  .ok { color: #34d399; } .err { color: #f87171; } .gold { color: #fbbf24; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .tab {
+    background: #14181f; color: #e2e8f0; border: 1px solid #2d3542; border-radius: 6px;
+    padding: 7px 13px; font-size: 12px; font-family: ui-monospace, monospace; cursor: pointer;
+  }
+  .tab.active { background: #1e293b; border-color: #34d399; font-weight: 700; color: #fff; }
+  .finding-card {
+    background: #12161d; border: 1px solid #252b36; border-radius: 8px;
+    padding: 14px 16px; margin-bottom: 14px;
+  }
+  .card-hdr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-bottom: 8px; font-family: ui-monospace, monospace; font-size: 12px;
+  }
+  .badge { padding: 2px 8px; border-radius: 4px; font-weight: 700; }
+  .badge-ok { background: #064e3b; color: #6ee7b7; }
+  .badge-err { background: #7f1d1d; color: #fca5a5; }
+  .badge-base { background: #1f2937; color: #e5e7eb; }
+  .rule-pill { border: 1px solid #3f3f46; padding: 1px 7px; border-radius: 4px; color: #f4f4f5; }
+  .loc { color: #cbd5e1; }
+  .msg { font-size: 14px; font-weight: 600; color: #ffffff; margin-bottom: 10px; }
+  .code-box {
+    background: #090b0f; border: 1px solid #222730; border-radius: 6px;
+    padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px; overflow-x: auto; margin-bottom: 8px;
+  }
+  .code-line { display: flex; white-space: pre; line-height: 1.5; }
+  .code-line.ctx { color: #94a3b8; }
+  .ln {
+    width: 38px; flex-shrink: 0; color: #64748b; user-select: none;
+    text-align: right; padding-right: 12px; border-right: 1px solid #222730; margin-right: 12px;
+  }
+  .hl-ok { background: rgba(52, 211, 153, 0.22); color: #6ee7b7; border-radius: 2px; }
+  .hl-err { background: rgba(248, 113, 113, 0.25); color: #fca5a5; border-radius: 2px; }
+  .hl-ok-txt { color: #34d399; font-weight: 600; }
+  .hl-err-txt { color: #f87171; font-weight: 600; }
+  .meta-row {
+    display: flex; flex-wrap: wrap; gap: 8px; font-family: ui-monospace, monospace;
+    font-size: 12px; padding-top: 6px; color: #e4e4e7;
+  }
+  .meta-k { color: #fbbf24; font-weight: 700; min-width: 112px; }
+  .meta-row.cex .meta-k { color: #f87171; }
+  .meta-row:not(.witness):not(.cex) .meta-k { color: #94a3b8; }
+  .vis-box {
+    margin-top: 10px; padding: 10px 12px; background: #0d1117;
+    border: 1px solid #222a35; border-radius: 6px;
+  }
+  .vis-title {
+    font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700;
+    color: #93c5fd; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 8px;
+  }
+  .bit-strip { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+  .bit-grp { display: flex; gap: 1px; margin-right: 4px; }
+  .bit-cell {
+    width: 15px; height: 20px; display: inline-flex; align-items: center;
+    justify-content: center; font-family: ui-monospace, monospace; font-size: 11px;
+    border-radius: 2px; border: 1px solid #262e3a;
+  }
+  .bit-0 { background: #17202b; color: #94a3b8; }
+  .bit-1 { background: #064e3b; color: #6ee7b7; border-color: #10b981; }
+  .bit-q { background: #451a03; color: #fbbf24; border-color: #d97706; }
+  .bit-req { box-shadow: inset 0 -2px 0 #f87171; }
+  .gap-bar-wrap {
+    margin-top: 8px; font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1;
+  }
+  .gap-track {
+    position: relative; height: 12px; background: #181e27; border-radius: 4px;
+    margin-top: 4px; overflow: hidden; border: 1px solid #2a323f;
+  }
+  .gap-safe { position: absolute; top: 0; bottom: 0; background: rgba(16, 185, 129, 0.35); }
+  .gap-val { position: absolute; top: 2px; bottom: 2px; background: #f59e0b; border-radius: 2px; }
+  .gap-val.bad { background: #ef4444; }
+  .dag-wrap { overflow-x: auto; margin-top: 6px; }
+  .dag-node { cursor: pointer; }
+  .dag-insp {
+    margin-top: 8px; padding: 8px 10px; background: #131922; border: 1px solid #2b3442;
+    border-radius: 4px; font-family: ui-monospace, monospace; font-size: 11px; color: #e2e8f0;
+  }
+  .whatif-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px; margin-top: 6px;
+  }
+  .whatif-ctrl {
+    background: #141a23; border: 1px solid #27303e; border-radius: 6px;
+    padding: 8px 10px; font-family: ui-monospace, monospace; font-size: 12px;
+  }
+  .whatif-ctrl label { display: block; color: #cbd5e1; margin-bottom: 4px; }
+  .whatif-ctrl input[type=range] { width: 100%; }
+  .btn-export {
+    margin-top: 8px; background: #1d4ed8; color: #fff; border: none; border-radius: 5px;
+    padding: 6px 12px; font-family: ui-monospace, monospace; font-size: 12px; cursor: pointer;
+  }
+  .btn-export:hover { background: #2563eb; }
+  .cluster-card {
+    background: #12161d; border: 1px solid #28303d; border-radius: 8px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  .cluster-tbl {
+    width: 100%; border-collapse: collapse; margin-top: 8px;
+    font-family: ui-monospace, monospace; font-size: 12px;
+  }
+  .cluster-tbl th, .cluster-tbl td {
+    text-align: left; padding: 6px 8px; border-bottom: 1px solid #222934;
+  }
+  .cluster-tbl th { color: #94a3b8; font-weight: 600; }
+
+  .demo-sec {
+    margin-top: 28px; padding-top: 18px; border-top: 1px solid #222934;
+  }
+  .hero {
+    background: linear-gradient(135deg, #111827 0%, #0f172a 100%);
+    border: 1px solid #263143; border-radius: 10px; padding: 18px 20px; margin-bottom: 18px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>Scalpel · Human-in-the-Loop Static Analysis Showcase</h1>
+    <div class="sub" style="margin-bottom:0;">
+      5 Obviously Rigged C Demos · 100% Real Clang (-g -fwrapv)
+      + Abstract Interpretation + Bitwuzla SMT Output
+    </div>
+  </div>
+  <section class="demo-sec" id="sec-demo1"><h2>Obviously Rigged Demo #1 · Bit-Mask &amp; Range Gap Strip (IEEE VIS 2026)</h2><div class="sub">Spotlight: 32-bit KnownBits cell strip (0 / 1 / ?) + UConstRange overshoot bar against safe buffer bounds [0, 15].</div><div id="demo1-cards"><article class="finding-card" data-cat="alarm" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-err">ALARM</span><span class="rule-pill">buffer-oob</span><span class="loc">demo1_bit_strip.c:6:12 @rigged_bit_strip_oob</span></header><div class="msg">Potential buffer out-of-bounds: index `idx` may exceed `buf[16]` bounds [0, 15]</div><div class="code-box"><div class="code-line ctx"><span class="ln">5</span><span class="src">    uint32_t idx = (x &amp; 0x1CU) | 0x01U;</span></div><div class="code-line"><span class="ln">6</span><span class="src">    return buf[<mark class="hl-err">idx</mark>];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">               <span class="hl-err-txt">^^^ KB=KB64(z=0xffffffffffffffe2,o=0x1) UCR=u64[1, 29] SCR=s64[1, 29]</span></span></div></div><div class="meta-row cex"><span class="meta-k">BITWUZLA CEX</span><span class="meta-v">x = 16 -> value &gt;= 16 (bounds [0, 15])</span></div><div id="vis-slot-0"></div></article></div></section><section class="demo-sec" id="sec-demo2"><h2>Obviously Rigged Demo #2 · Interactive SSA DAG Heatmap (WhyFlow + SmartGraphical)</h2><div class="sub">Spotlight: Clickable left-to-right SSA DAG comparing baseline vs. Bitwuzla-synthesized transformer precision on every node.</div><div id="demo2-cards"><article class="finding-card" data-cat="safe" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-ok">PROVEN SAFE</span><span class="rule-pill">buffer-oob</span><span class="loc">demo2_ssa_dag.c:8:12 @rigged_dag_precision</span></header><div class="msg">Index `idx` proven in [0, 31] for `buf[32]`</div><div class="code-box"><div class="code-line ctx"><span class="ln">7</span><span class="src">    uint32_t idx = b ^ 0x03U;</span></div><div class="code-line"><span class="ln">8</span><span class="src">    return buf[<mark class="hl-ok">idx</mark>];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">               <span class="hl-ok-txt">^^^ KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31] SCR=s64[0, 31]</span></span></div></div><div id="vis-slot-0"></div></article></div></section><section class="demo-sec" id="sec-demo3"><h2>Obviously Rigged Demo #3 · Live Bitwuzla Counterexample Witness (CEGAR)</h2><div class="sub">Spotlight: Bitwuzla QF_BV model extraction producing concrete C parameter assignments that trigger the division-by-zero alarm.</div><div id="demo3-cards"><article class="finding-card" data-cat="alarm" data-rule="div-by-zero"><header class="card-hdr"><span class="badge badge-err">ALARM</span><span class="rule-pill">div-by-zero</span><span class="loc">demo3_bitwuzla_cex.c:5:17 @rigged_bitwuzla_cex</span></header><div class="msg">Potential division/remainder by zero: divisor `denom` may be 0</div><div class="code-box"><div class="code-line ctx"><span class="ln">4</span><span class="src">    uint32_t denom = (x &amp; 0x03U) ^ (y &amp; 0x03U);</span></div><div class="code-line"><span class="ln">5</span><span class="src">    return 1000 / (int)<mark class="hl-err">denom</mark>;</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">                       <span class="hl-err-txt">^^^^^ KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3] SCR=s32[0, 3]</span></span></div></div><div class="meta-row cex"><span class="meta-k">BITWUZLA CEX</span><span class="meta-v">x = 0, y = 0 -> divisor == 0</span></div><div id="vis-slot-0"></div></article></div></section><section class="demo-sec" id="sec-demo4"><h2>Obviously Rigged Demo #4 · Interactive What-If Precondition Sliders (ICSTW 2026)</h2><div class="sub">Spotlight: Real StaticAnalyzer(--assumptions) sweep across parameter bounds with one-click scalpel_assumptions.json export.</div><div id="demo4-cards"><article class="finding-card" data-cat="alarm" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-err">ALARM</span><span class="rule-pill">buffer-oob</span><span class="loc">demo4_whatif.c:5:12 @rigged_whatif_param</span></header><div class="msg">Potential buffer out-of-bounds: index `n` may exceed `table[16]` bounds [0, 15]</div><div class="code-box"><div class="code-line ctx"><span class="ln">4</span><span class="src">    int table[16] = {0};</span></div><div class="code-line"><span class="ln">5</span><span class="src">    return table[<mark class="hl-err">n</mark>];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">                 <span class="hl-err-txt">^ KB=KB64(z=0xffffffff00000000,o=0x0) UCR=u64[0, 4294967295] SCR=s64[0, 4294967295]</span></span></div></div><div class="meta-row cex"><span class="meta-k">BITWUZLA CEX</span><span class="meta-v">n = 4294967280 -> value &gt;= 16 (bounds [0, 15])</span></div><div id="vis-slot-0"></div></article></div></section><section class="demo-sec" id="sec-demo5"><h2>Obviously Rigged Demo #5 · Consistent Pattern-Cluster View (ACM TOSEM 2026)</h2><div class="sub">Spotlight: Groups multiple sites sharing the same canonical SSA DAG shape side-by-side to distinguish safe masks from OOB masks.</div><div id="demo5-cards"><article class="finding-card" data-cat="safe" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-ok">PROVEN SAFE</span><span class="rule-pill">buffer-oob</span><span class="loc">demo5_clusters.c:5:12 @rigged_cluster_a</span></header><div class="msg">Index `%6` proven in [0, 7] for `a[8]`</div><div class="code-box"><div class="code-line ctx"><span class="ln">4</span><span class="src">    int a[8] = {0};</span></div><div class="code-line"><span class="ln">5</span><span class="src">    return <mark class="hl-ok">a</mark>[k &amp; 0x07U];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">           <span class="hl-ok-txt">^ KB=KB64(z=0xfffffffffffffff8,o=0x0) UCR=u64[0, 7] SCR=s64[0, 7]</span></span></div></div><div id="vis-slot-0"></div></article><article class="finding-card" data-cat="alarm" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-err">ALARM</span><span class="rule-pill">buffer-oob</span><span class="loc">demo5_clusters.c:10:12 @rigged_cluster_b</span></header><div class="msg">Potential buffer out-of-bounds: index `%6` may exceed `b[8]` bounds [0, 7]</div><div class="code-box"><div class="code-line ctx"><span class="ln">9</span><span class="src">    int b[8] = {0};</span></div><div class="code-line"><span class="ln">10</span><span class="src">    return <mark class="hl-err">b</mark>[k &amp; 0x0FU];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">           <span class="hl-err-txt">^ KB=KB64(z=0xfffffffffffffff0,o=0x0) UCR=u64[0, 15] SCR=s64[0, 15]</span></span></div></div><div class="meta-row cex"><span class="meta-k">BITWUZLA CEX</span><span class="meta-v">k = 8 -> value &gt;= 8 (bounds [0, 7])</span></div><div id="vis-slot-1"></div></article><article class="finding-card" data-cat="alarm" data-rule="buffer-oob"><header class="card-hdr"><span class="badge badge-err">ALARM</span><span class="rule-pill">buffer-oob</span><span class="loc">demo5_clusters.c:15:12 @rigged_cluster_c</span></header><div class="msg">Potential buffer out-of-bounds: index `%6` may exceed `c[8]` bounds [0, 7]</div><div class="code-box"><div class="code-line ctx"><span class="ln">14</span><span class="src">    int c[8] = {0};</span></div><div class="code-line"><span class="ln">15</span><span class="src">    return <mark class="hl-err">c</mark>[k &amp; 0x1FU];</span></div><div class="code-line caret-row"><span class="ln"></span><span class="src">           <span class="hl-err-txt">^ KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31] SCR=s64[0, 31]</span></span></div></div><div class="meta-row cex"><span class="meta-k">BITWUZLA CEX</span><span class="meta-v">k = 24 -> value &gt;= 8 (bounds [0, 7])</span></div><div id="vis-slot-2"></div></article></div><div id="demo5-clusters" style="margin-top:12px;"></div></section>
+</div>
+<script>
+
+function escHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderBitStripHtml(f) {
+  const tr = f.dag_trace;
+  const ob = f.obligation || {};
+  if (!tr || !tr.nodes || !tr.nodes.length) return "";
+  const tgt = tr.nodes.find((n) => n.id === tr.target) || tr.nodes[tr.nodes.length - 1];
+  const kb = tgt.dep_kb || "";
+  const w = tgt.width || kb.length || 32;
+  let reqLowZero = 0;
+  if (ob.kind === "misaligned" && ob.align) {
+    reqLowZero = Math.round(Math.log2(ob.align));
+  }
+  let cells = "";
+  const bits = kb.slice(-w).padStart(w, "?");
+  for (let i = 0; i < bits.length; i += 4) {
+    let grp = '<span class="bit-grp">';
+    for (let j = i; j < Math.min(i + 4, bits.length); j++) {
+      const ch = bits[j];
+      const bitIdx = bits.length - 1 - j;
+      const cls = ch === "0" ? "bit-0" : (ch === "1" ? "bit-1" : "bit-q");
+      const req = (bitIdx < reqLowZero || (ob.kind === "s_lt_zero" && bitIdx === bits.length - 1))
+        ? " bit-req" : "";
+      grp += '<span class="bit-cell ' + cls + req + '" title="b' + bitIdx + '=' + ch + '">'
+        + escHtml(ch) + "</span>";
+    }
+    grp += "</span>";
+    cells += grp;
+  }
+  let gapHtml = "";
+  const ucr = tgt.dep_ucr || [0, 0];
+  if (ob.kind === "ge_limit" && typeof ob.limit === "number" && ob.limit > 0) {
+    const hi = Math.max(ob.limit * 2, ucr[1], 1);
+    const safePct = Math.min(100, (ob.limit / hi) * 100).toFixed(1);
+    const valLeft = Math.min(100, (ucr[0] / hi) * 100).toFixed(1);
+    const valRight = Math.min(100, (ucr[1] / hi) * 100);
+    const valW = Math.max(2, valRight - parseFloat(valLeft)).toFixed(1);
+    const bad = ucr[1] >= ob.limit ? " bad" : "";
+    gapHtml = '<div class="gap-bar-wrap">UConstRange [' + ucr[0] + ", " + ucr[1]
+      + "] vs. Safe [0, " + (ob.limit - 1) + "]"
+      + '<div class="gap-track"><div class="gap-safe" style="left:0;width:' + safePct + '%"></div>'
+      + '<div class="gap-val' + bad + '" style="left:' + valLeft + '%;width:' + valW + '%"></div>'
+      + "</div></div>";
+  } else if (reqLowZero > 0) {
+    gapHtml = '<div class="gap-bar-wrap">Alignment obligation: low ' + reqLowZero
+      + ' bit(s) underlined in red must be 0 (align=' + ob.align + ")</div>";
+  }
+  return '<div class="vis-box"><div class="vis-title">Technique 1 · Bit-Mask &amp; Range Gap Strip'
+    + ' (' + escHtml(tgt.dep_str) + ')</div><div class="bit-strip">' + cells + "</div>"
+    + gapHtml + "</div>";
+}
+
+function renderDagHtml(f, uid) {
+  const tr = f.dag_trace;
+  if (!tr || !tr.nodes || !tr.nodes.length) return "";
+  const nodes = tr.nodes;
+  const edges = tr.edges || [];
+  const preds = {};
+  nodes.forEach((n) => { preds[n.id] = []; });
+  edges.forEach((e) => { if (preds[e.to]) preds[e.to].push(e.from); });
+  const lvl = {};
+  function getLvl(id, seen) {
+    if (lvl[id] !== undefined) return lvl[id];
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const ps = preds[id] || [];
+    let m = 0;
+    ps.forEach((p) => { m = Math.max(m, getLvl(p, seen) + 1); });
+    lvl[id] = m;
+    return m;
+  }
+  nodes.forEach((n) => getLvl(n.id, new Set()));
+  const byLvl = {};
+  let maxL = 0;
+  nodes.forEach((n) => {
+    const l = lvl[n.id] || 0;
+    maxL = Math.max(maxL, l);
+    if (!byLvl[l]) byLvl[l] = [];
+    byLvl[l].push(n);
+  });
+  let maxRows = 1;
+  Object.keys(byLvl).forEach((k) => { maxRows = Math.max(maxRows, byLvl[k].length); });
+  const nw = 148, nh = 44, gx = 42, gy = 18;
+  const svgW = Math.max(360, (maxL + 1) * (nw + gx) + 20);
+  const svgH = Math.max(96, maxRows * (nh + gy) + 24);
+  const pos = {};
+  Object.keys(byLvl).forEach((k) => {
+    const arr = byLvl[k];
+    const l = parseInt(k, 10);
+    arr.forEach((n, idx) => {
+      pos[n.id] = { x: 14 + l * (nw + gx), y: 14 + idx * (nh + gy) };
+    });
+  });
+  let paths = "";
+  edges.forEach((e) => {
+    const a = pos[e.from], b = pos[e.to];
+    if (!a || !b) return;
+    const x1 = a.x + nw, y1 = a.y + nh / 2, x2 = b.x, y2 = b.y + nh / 2;
+    const mx = (x1 + x2) / 2;
+    paths += '<path d="M ' + x1 + " " + y1 + " C " + mx + " " + y1 + ", " + mx + " " + y2
+      + ", " + x2 + " " + y2 + '" fill="none" stroke="#475569" stroke-width="1.6" />';
+  });
+  const colors = {
+    improved: ["#064e3b", "#34d399"],
+    lost: ["#7f1d1d", "#f87171"],
+    leaf: ["#451a03", "#fbbf24"],
+    const: ["#1e293b", "#64748b"],
+    unchanged: ["#18181b", "#52525b"],
+  };
+  let rects = "";
+  nodes.forEach((n, idx) => {
+    const p = pos[n.id];
+    const c = colors[n.status] || colors.unchanged;
+    const dStr = n.delta_bits > 0 ? ("+" + n.delta_bits + "b") : (n.delta_bits + "b");
+    rects += '<g class="dag-node" data-uid="' + uid + '" data-nidx="' + idx + '">'
+      + '<rect x="' + p.x + '" y="' + p.y + '" width="' + nw + '" height="' + nh + '" rx="6"'
+      + ' fill="' + c[0] + '" stroke="' + c[1] + '" stroke-width="1.5" />'
+      + '<text x="' + (p.x + 8) + '" y="' + (p.y + 17) + '" fill="#f8fafc" font-size="11"'
+      + ' font-family="ui-monospace, monospace" font-weight="700">'
+      + escHtml((n.op || n.label).slice(0, 18)) + "</text>"
+      + '<text x="' + (p.x + 8) + '" y="' + (p.y + 34) + '" fill="#cbd5e1" font-size="10"'
+      + ' font-family="ui-monospace, monospace">'
+      + escHtml(n.status + " (" + dStr + ")") + "</text></g>";
+  });
+  return '<div class="vis-box"><div class="vis-title">Technique 2 · Interactive SSA DAG'
+    + ' Precision-Loss Heatmap (click node to inspect)</div>'
+    + '<div class="dag-wrap"><svg width="' + svgW + '" height="' + svgH + '">'
+    + paths + rects + '</svg></div><div class="dag-insp" id="insp-' + uid + '">'
+    + "Click any SSA node above to compare baseline vs. synthesized transformer precision."
+    + "</div></div>";
+}
+
+function renderWhatIfHtml(f, uid, sweeps) {
+  const tr = f.dag_trace;
+  const ob = f.obligation || {};
+  const fnSw = (sweeps || []).filter((s) => s.function === f.function);
+  if (fnSw.length) {
+    let opts = "";
+    fnSw.forEach((sw, i) => {
+      opts += '<option value="' + i + '">' + escHtml(sw.label) + "</option>";
+    });
+    return '<div class="vis-box"><div class="vis-title">Technique 4 · Interactive What-If'
+      + ' Precondition Explorer &amp; Assumption Export</div>'
+      + '<div class="whatif-ctrl"><label>Select Precondition on <b>' + escHtml(f.function)
+      + '</b>: <select class="sw-sel" data-uid="' + uid + '">' + opts + "</select></label>"
+      + '<div id="sw-res-' + uid + '" style="margin-top:6px;"></div>'
+      + '<button class="btn-export sw-exp" data-uid="' + uid
+      + '">Download scalpel_assumptions.json</button></div></div>';
+  }
+  if (!tr || !tr.nodes) return "";
+  const leaves = tr.nodes.filter((n) => n.status === "leaf");
+  if (!leaves.length) return "";
+  const leaf = leaves[0];
+  const lim = typeof ob.limit === "number" ? ob.limit : 32;
+  const maxDefault = Math.max(lim * 2, 32);
+  return '<div class="vis-box"><div class="vis-title">Technique 4 · Interactive What-If'
+    + ' Precondition Sliders &amp; Assumption Export</div>'
+    + '<div class="whatif-grid"><div class="whatif-ctrl">'
+    + '<label>Param <b>' + escHtml(leaf.label) + '</b> umax: <span id="wval-' + uid + '">'
+    + maxDefault + '</span></label>'
+    + '<input type="range" class="wi-rng" data-uid="' + uid + '" min="0" max="' + (lim * 4)
+    + '" value="' + maxDefault + '" />'
+    + '<label style="margin-top:6px;">Alignment: <select class="wi-aln" data-uid="' + uid + '">'
+    + '<option value="1">1 (any)</option><option value="2">2-byte</option>'
+    + '<option value="4">4-byte</option><option value="8">8-byte</option></select></label>'
+    + '</div><div class="whatif-ctrl"><div id="wi-verdict-' + uid + '"></div>'
+    + '<button class="btn-export wi-exp" data-uid="' + uid
+    + '">Download scalpel_assumptions.json</button></div></div></div>';
+}
+
+function downloadAssumptions(obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2) + "\n"], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "scalpel_assumptions.json";
+  a.click();
+}
+
+function mountVisInteractive(rootEl, findings, sweeps) {
+  findings.forEach((f, idx) => {
+    const uid = rootEl.id + "-" + idx;
+    const slot = rootEl.querySelector("#vis-slot-" + idx);
+    if (!slot) return;
+    slot.innerHTML = renderBitStripHtml(f) + renderDagHtml(f, uid)
+      + (f.status === "alarm" ? renderWhatIfHtml(f, uid, sweeps) : "");
+  });
+  rootEl.querySelectorAll(".dag-node").forEach((g) => {
+    g.addEventListener("click", () => {
+      const uid = g.dataset.uid;
+      const idx = parseInt(uid.split("-").pop(), 10);
+      const nidx = parseInt(g.dataset.nidx, 10);
+      const n = findings[idx].dag_trace.nodes[nidx];
+      const insp = rootEl.querySelector("#insp-" + uid);
+      if (insp && n) {
+        insp.innerHTML = "<b>" + escHtml(n.label) + "</b> (" + escHtml(n.op) + ", i" + n.width
+          + ")<br/>Baseline: " + escHtml(n.base_str) + " [" + n.base_bits + " bits]"
+          + "<br/>Deployed: " + escHtml(n.dep_str) + " [" + n.dep_bits + " bits, delta "
+          + (n.delta_bits >= 0 ? "+" : "") + n.delta_bits + "]";
+      }
+    });
+  });
+  rootEl.querySelectorAll(".wi-rng, .wi-aln").forEach((el) => {
+    const uid = el.dataset.uid;
+    const idx = parseInt(uid.split("-").pop(), 10);
+    const update = () => {
+      const f = findings[idx];
+      const ob = f.obligation || {};
+      const rng = rootEl.querySelector('.wi-rng[data-uid="' + uid + '"]');
+      const aln = rootEl.querySelector('.wi-aln[data-uid="' + uid + '"]');
+      const lbl = rootEl.querySelector("#wval-" + uid);
+      const vBox = rootEl.querySelector("#wi-verdict-" + uid);
+      if (!rng || !aln || !vBox) return;
+      const umax = parseInt(rng.value, 10);
+      const align = parseInt(aln.value, 10);
+      if (lbl) lbl.textContent = String(umax);
+      let safe = false;
+      if (ob.kind === "ge_limit" && typeof ob.limit === "number") safe = umax < ob.limit;
+      else if (ob.kind === "misaligned" && ob.align) safe = align >= ob.align;
+      else if (ob.kind === "eq_zero") safe = false;
+      vBox.innerHTML = safe
+        ? '<span class="ok"><b>PROVEN SAFE</b> under exported assumption</span>'
+        : '<span class="err"><b>ALARM REMAINS</b> — tighten precondition</span>';
+    };
+    el.addEventListener("input", update);
+    el.addEventListener("change", update);
+    update();
+  });
+  rootEl.querySelectorAll(".wi-exp").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const uid = btn.dataset.uid;
+      const idx = parseInt(uid.split("-").pop(), 10);
+      const f = findings[idx];
+      const leaf = f.dag_trace.nodes.find((n) => n.status === "leaf");
+      const rng = rootEl.querySelector('.wi-rng[data-uid="' + uid + '"]');
+      const aln = rootEl.querySelector('.wi-aln[data-uid="' + uid + '"]');
+      const payload = {};
+      payload[f.function] = {};
+      payload[f.function][leaf.label] = {
+        umin: 0,
+        umax: parseInt(rng.value, 10),
+        align: parseInt(aln.value, 10),
+      };
+      downloadAssumptions(payload);
+    });
+  });
+  rootEl.querySelectorAll(".sw-sel").forEach((sel) => {
+    const uid = sel.dataset.uid;
+    const idx = parseInt(uid.split("-").pop(), 10);
+    const f = findings[idx];
+    const fnSw = (sweeps || []).filter((s) => s.function === f.function);
+    const updateSw = () => {
+      const sw = fnSw[parseInt(sel.value, 10)];
+      const box = rootEl.querySelector("#sw-res-" + uid);
+      if (sw && box) {
+        box.innerHTML = sw.alarms === 0
+          ? '<span class="ok"><b>PROVEN SAFE</b> (0 alarms in real StaticAnalyzer run)</span>'
+          : '<span class="err"><b>ALARM REMAINS</b> (' + sw.alarms + " alarm(s) in real run)</span>";
+      }
+    };
+    sel.addEventListener("change", updateSw);
+    updateSw();
+  });
+  rootEl.querySelectorAll(".sw-exp").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const uid = btn.dataset.uid;
+      const idx = parseInt(uid.split("-").pop(), 10);
+      const f = findings[idx];
+      const fnSw = (sweeps || []).filter((s) => s.function === f.function);
+      const sel = rootEl.querySelector('.sw-sel[data-uid="' + uid + '"]');
+      const sw = fnSw[parseInt(sel.value, 10)];
+      if (sw) downloadAssumptions(sw.assumptions);
+    });
+  });
+}
+
+function renderClustersHtml(findings) {
+  const groups = {};
+  findings.forEach((f) => {
+    const pk = (f.dag_trace && f.dag_trace.pattern_key) || f.rule_id;
+    if (!groups[pk]) groups[pk] = [];
+    groups[pk].push(f);
+  });
+  return Object.keys(groups).map((pk) => {
+    const arr = groups[pk];
+    const alarms = arr.filter((x) => x.status === "alarm").length;
+    const rows = arr.map((x) => {
+      const st = x.status === "alarm" ? '<span class="err">ALARM</span>' : '<span class="ok">SAFE</span>';
+      return "<tr><td>" + st + "</td><td>" + escHtml(x.function) + ":" + x.line_no + "</td><td>"
+        + escHtml(x.rule_id) + "</td><td>" + escHtml(x.abstract_value) + "</td></tr>";
+    }).join("");
+    return '<div class="cluster-card"><div class="card-hdr">'
+      + '<span class="rule-pill">Pattern: ' + escHtml(pk) + "</span>"
+      + '<span class="loc">' + arr.length + " site(s) · " + alarms + " alarm(s)</span></div>"
+      + '<table class="cluster-tbl"><thead><tr><th>Status</th><th>Site</th><th>Rule</th>'
+      + "<th>Abstract State</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+  }).join("");
+}
+
+(function(){const root = document.getElementById("demo1-cards");const data = [{"rule_id": "buffer-oob", "status": "alarm", "source_file": "/tmp/scalpel_pages_6be78yvn/demo1_bit_strip.c", "function": "rigged_bit_strip_oob", "line_no": 6, "col_no": 12, "subject": "idx", "message": "Potential buffer out-of-bounds: index `idx` may exceed `buf[16]` bounds [0, 15]", "expression": "%10 = getelementptr [16 x i32], ptr %3, i64 0, i64 %9", "abstract_value": "KB=KB64(z=0xffffffffffffffe2,o=0x1) UCR=u64[1, 29] SCR=s64[1, 29]", "witness_rules": [], "alarm_key": "rigged_bit_strip_oob:6:buffer-oob:%10 = getelementptr [16 x i32], ptr %3, i64 0, i64 %9", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 15, "kb_zeros": 18446744073709551586, "kb_ones": 1, "ucr_lo": 1, "ucr_hi": 29, "scr_lo": 1, "scr_hi": 29}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext (idx)", "op": "zext", "width": 64, "c_var": "idx", "base_str": "KB=KB64(z=0xffffffffffffffe2,o=0x1) UCR=u64[1, 29]", "deployed_str": "KB=KB64(z=0xffffffffffffffe2,o=0x1) UCR=u64[1, 29]", "base_bits": 120.14, "deployed_bits": 120.14, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "or (idx)", "op": "or", "width": 32, "c_var": "idx", "base_str": "KB=KB32(z=0xffffffe2,o=0x1) UCR=u32[1, 29]", "deployed_str": "KB=KB32(z=0xffffffe2,o=0x1) UCR=u32[1, 29]", "base_bits": 56.14, "deployed_bits": 56.14, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "and", "op": "and", "width": 32, "c_var": "%6", "base_str": "KB=KB32(z=0xffffffe3,o=0x0) UCR=u32[0, 28]", "deployed_str": "KB=KB32(z=0xffffffe3,o=0x0) UCR=u32[0, 28]", "base_bits": 56.14, "deployed_bits": 56.14, "delta_bits": 0.0, "kind": "ok"}, {"id": "n3", "label": "param (x)", "op": "param", "width": 32, "c_var": "x", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n4", "label": "28", "op": "const", "width": 32, "c_var": "28", "base_str": "i32 28", "deployed_str": "i32 28", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}, {"id": "n5", "label": "1", "op": "const", "width": 32, "c_var": "1", "base_str": "i32 1", "deployed_str": "i32 1", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}], "edges": [{"from": "n3", "to": "n2", "arg_idx": 0}, {"from": "n4", "to": "n2", "arg_idx": 1}, {"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n5", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}]}, "counterexample": {"inputs": {"x": 16}, "checked_value": 17, "violation": "value >= 16 (bounds [0, 15])"}}];const sw = [];mountVisInteractive(root, data, sw);})();(function(){const root = document.getElementById("demo2-cards");const data = [{"rule_id": "buffer-oob", "status": "safe", "source_file": "/tmp/scalpel_pages_6be78yvn/demo2_ssa_dag.c", "function": "rigged_dag_precision", "line_no": 8, "col_no": 12, "subject": "idx", "message": "Index `idx` proven in [0, 31] for `buf[32]`", "expression": "%15 = getelementptr [32 x i32], ptr %3, i64 0, i64 %14", "abstract_value": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31] SCR=s64[0, 31]", "witness_rules": [], "alarm_key": "rigged_dag_precision:8:buffer-oob:%15 = getelementptr [32 x i32], ptr %3, i64 0, i64 %14", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 31, "kb_zeros": 18446744073709551584, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 31, "scr_lo": 0, "scr_hi": 31}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext (idx)", "op": "zext", "width": 64, "c_var": "idx", "base_str": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31]", "deployed_str": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31]", "base_bits": 118.0, "deployed_bits": 118.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "xor (idx)", "op": "xor", "width": 32, "c_var": "idx", "base_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[0, 31]", "deployed_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[0, 31]", "base_bits": 54.0, "deployed_bits": 54.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "add (b)", "op": "add", "width": 32, "c_var": "b", "base_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[4, 19]", "deployed_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[4, 19]", "base_bits": 55.0, "deployed_bits": 55.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n3", "label": "and (a)", "op": "and", "width": 32, "c_var": "a", "base_str": "KB=KB32(z=0xfffffff0,o=0x0) UCR=u32[0, 15]", "deployed_str": "KB=KB32(z=0xfffffff0,o=0x0) UCR=u32[0, 15]", "base_bits": 56.0, "deployed_bits": 56.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n4", "label": "param (x)", "op": "param", "width": 32, "c_var": "x", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n5", "label": "15", "op": "const", "width": 32, "c_var": "15", "base_str": "i32 15", "deployed_str": "i32 15", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}, {"id": "n6", "label": "4", "op": "const", "width": 32, "c_var": "4", "base_str": "i32 4", "deployed_str": "i32 4", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}, {"id": "n7", "label": "3", "op": "const", "width": 32, "c_var": "3", "base_str": "i32 3", "deployed_str": "i32 3", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}], "edges": [{"from": "n4", "to": "n3", "arg_idx": 0}, {"from": "n5", "to": "n3", "arg_idx": 1}, {"from": "n3", "to": "n2", "arg_idx": 0}, {"from": "n6", "to": "n2", "arg_idx": 1}, {"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n7", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}]}}];const sw = [];mountVisInteractive(root, data, sw);})();(function(){const root = document.getElementById("demo3-cards");const data = [{"rule_id": "div-by-zero", "status": "alarm", "source_file": "/tmp/scalpel_pages_6be78yvn/demo3_bitwuzla_cex.c", "function": "rigged_bitwuzla_cex", "line_no": 5, "col_no": 17, "subject": "denom", "message": "Potential division/remainder by zero: divisor `denom` may be 0", "expression": "%12 = sdiv i32 1000, %11", "abstract_value": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3] SCR=s32[0, 3]", "witness_rules": [], "alarm_key": "rigged_bitwuzla_cex:5:div-by-zero:%12 = sdiv i32 1000, %11", "obligation": {"kind": "non_zero", "width": 32, "kb_zeros": 4294967292, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 3, "scr_lo": 0, "scr_hi": 3}, "dag_trace": {"root_id": "n0", "pattern_key": "xor(and(x0, x1), and(x2, x3))", "nodes": [{"id": "n0", "label": "xor (denom)", "op": "xor", "width": 32, "c_var": "denom", "base_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "deployed_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "base_bits": 60.0, "deployed_bits": 60.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "and", "op": "and", "width": 32, "c_var": "%7", "base_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "deployed_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "base_bits": 60.0, "deployed_bits": 60.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "param (x)", "op": "param", "width": 32, "c_var": "x", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n3", "label": "3", "op": "const", "width": 32, "c_var": "3", "base_str": "i32 3", "deployed_str": "i32 3", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}, {"id": "n4", "label": "and", "op": "and", "width": 32, "c_var": "%9", "base_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "deployed_str": "KB=KB32(z=0xfffffffc,o=0x0) UCR=u32[0, 3]", "base_bits": 60.0, "deployed_bits": 60.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n5", "label": "param (y)", "op": "param", "width": 32, "c_var": "y", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}], "edges": [{"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n3", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}, {"from": "n5", "to": "n4", "arg_idx": 0}, {"from": "n3", "to": "n4", "arg_idx": 1}, {"from": "n4", "to": "n0", "arg_idx": 1}]}, "counterexample": {"inputs": {"x": 0, "y": 0}, "checked_value": 0, "violation": "divisor == 0"}}];const sw = [];mountVisInteractive(root, data, sw);})();(function(){const root = document.getElementById("demo4-cards");const data = [{"rule_id": "buffer-oob", "status": "alarm", "source_file": "/tmp/scalpel_pages_6be78yvn/demo4_whatif.c", "function": "rigged_whatif_param", "line_no": 5, "col_no": 12, "subject": "n", "message": "Potential buffer out-of-bounds: index `n` may exceed `table[16]` bounds [0, 15]", "expression": "%6 = getelementptr [16 x i32], ptr %3, i64 0, i64 %5", "abstract_value": "KB=KB64(z=0xffffffff00000000,o=0x0) UCR=u64[0, 4294967295] SCR=s64[0, 4294967295]", "witness_rules": [], "alarm_key": "rigged_whatif_param:5:buffer-oob:%6 = getelementptr [16 x i32], ptr %3, i64 0, i64 %5", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 15, "kb_zeros": 18446744069414584320, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 4294967295, "scr_lo": 0, "scr_hi": 4294967295}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext (n)", "op": "zext", "width": 64, "c_var": "n", "base_str": "KB=KB64(z=0xffffffff00000000,o=0x0) UCR=u64[0, 4294967295]", "deployed_str": "KB=KB64(z=0xffffffff00000000,o=0x0) UCR=u64[0, 4294967295]", "base_bits": 64.0, "deployed_bits": 64.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "param (n)", "op": "param", "width": 32, "c_var": "n", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}], "edges": [{"from": "n1", "to": "n0", "arg_idx": 0}]}, "counterexample": {"inputs": {"n": 4294967280}, "checked_value": 4294967280, "violation": "value >= 16 (bounds [0, 15])"}}];const sw = [{"function": "rigged_whatif_param", "label": "n in [0, 31]", "alarms": 1, "assumptions": {"rigged_whatif_param": {"n": {"umin": 0, "umax": 31}}}}, {"function": "rigged_whatif_param", "label": "n in [0, 16]", "alarms": 1, "assumptions": {"rigged_whatif_param": {"n": {"umin": 0, "umax": 16}}}}, {"function": "rigged_whatif_param", "label": "n in [0, 15]", "alarms": 0, "assumptions": {"rigged_whatif_param": {"n": {"umin": 0, "umax": 15}}}}, {"function": "rigged_whatif_param", "label": "n in [0, 7]", "alarms": 0, "assumptions": {"rigged_whatif_param": {"n": {"umin": 0, "umax": 7}}}}, {"function": "rigged_whatif_param", "label": "n in [0, 3]", "alarms": 0, "assumptions": {"rigged_whatif_param": {"n": {"umin": 0, "umax": 3}}}}];mountVisInteractive(root, data, sw);})();(function(){const root = document.getElementById("demo5-cards");const data = [{"rule_id": "buffer-oob", "status": "safe", "source_file": "/tmp/scalpel_pages_6be78yvn/demo5_clusters.c", "function": "rigged_cluster_a", "line_no": 5, "col_no": 12, "subject": "%6", "message": "Index `%6` proven in [0, 7] for `a[8]`", "expression": "%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "abstract_value": "KB=KB64(z=0xfffffffffffffff8,o=0x0) UCR=u64[0, 7] SCR=s64[0, 7]", "witness_rules": [], "alarm_key": "rigged_cluster_a:5:buffer-oob:%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 7, "kb_zeros": 18446744073709551608, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 7, "scr_lo": 0, "scr_hi": 7}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext", "op": "zext", "width": 64, "c_var": "%6", "base_str": "KB=KB64(z=0xfffffffffffffff8,o=0x0) UCR=u64[0, 7]", "deployed_str": "KB=KB64(z=0xfffffffffffffff8,o=0x0) UCR=u64[0, 7]", "base_bits": 122.0, "deployed_bits": 122.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "and", "op": "and", "width": 32, "c_var": "%5", "base_str": "KB=KB32(z=0xfffffff8,o=0x0) UCR=u32[0, 7]", "deployed_str": "KB=KB32(z=0xfffffff8,o=0x0) UCR=u32[0, 7]", "base_bits": 58.0, "deployed_bits": 58.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "param (k)", "op": "param", "width": 32, "c_var": "k", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n3", "label": "7", "op": "const", "width": 32, "c_var": "7", "base_str": "i32 7", "deployed_str": "i32 7", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}], "edges": [{"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n3", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}]}}, {"rule_id": "buffer-oob", "status": "alarm", "source_file": "/tmp/scalpel_pages_6be78yvn/demo5_clusters.c", "function": "rigged_cluster_b", "line_no": 10, "col_no": 12, "subject": "%6", "message": "Potential buffer out-of-bounds: index `%6` may exceed `b[8]` bounds [0, 7]", "expression": "%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "abstract_value": "KB=KB64(z=0xfffffffffffffff0,o=0x0) UCR=u64[0, 15] SCR=s64[0, 15]", "witness_rules": [], "alarm_key": "rigged_cluster_b:10:buffer-oob:%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 7, "kb_zeros": 18446744073709551600, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 15, "scr_lo": 0, "scr_hi": 15}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext", "op": "zext", "width": 64, "c_var": "%6", "base_str": "KB=KB64(z=0xfffffffffffffff0,o=0x0) UCR=u64[0, 15]", "deployed_str": "KB=KB64(z=0xfffffffffffffff0,o=0x0) UCR=u64[0, 15]", "base_bits": 120.0, "deployed_bits": 120.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "and", "op": "and", "width": 32, "c_var": "%5", "base_str": "KB=KB32(z=0xfffffff0,o=0x0) UCR=u32[0, 15]", "deployed_str": "KB=KB32(z=0xfffffff0,o=0x0) UCR=u32[0, 15]", "base_bits": 56.0, "deployed_bits": 56.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "param (k)", "op": "param", "width": 32, "c_var": "k", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n3", "label": "15", "op": "const", "width": 32, "c_var": "15", "base_str": "i32 15", "deployed_str": "i32 15", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}], "edges": [{"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n3", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}]}, "counterexample": {"inputs": {"k": 8}, "checked_value": 8, "violation": "value >= 8 (bounds [0, 7])"}}, {"rule_id": "buffer-oob", "status": "alarm", "source_file": "/tmp/scalpel_pages_6be78yvn/demo5_clusters.c", "function": "rigged_cluster_c", "line_no": 15, "col_no": 12, "subject": "%6", "message": "Potential buffer out-of-bounds: index `%6` may exceed `c[8]` bounds [0, 7]", "expression": "%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "abstract_value": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31] SCR=s64[0, 31]", "witness_rules": [], "alarm_key": "rigged_cluster_c:15:buffer-oob:%7 = getelementptr [8 x i32], ptr %3, i64 0, i64 %6", "obligation": {"kind": "range", "width": 64, "req_lo": 0, "req_hi": 7, "kb_zeros": 18446744073709551584, "kb_ones": 0, "ucr_lo": 0, "ucr_hi": 31, "scr_lo": 0, "scr_hi": 31}, "dag_trace": {"root_id": "n0", "pattern_key": null, "nodes": [{"id": "n0", "label": "zext", "op": "zext", "width": 64, "c_var": "%6", "base_str": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31]", "deployed_str": "KB=KB64(z=0xffffffffffffffe0,o=0x0) UCR=u64[0, 31]", "base_bits": 118.0, "deployed_bits": 118.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n1", "label": "and", "op": "and", "width": 32, "c_var": "%5", "base_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[0, 31]", "deployed_str": "KB=KB32(z=0xffffffe0,o=0x0) UCR=u32[0, 31]", "base_bits": 54.0, "deployed_bits": 54.0, "delta_bits": 0.0, "kind": "ok"}, {"id": "n2", "label": "param (k)", "op": "param", "width": 32, "c_var": "k", "base_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "deployed_str": "KB=KB32(z=0x0,o=0x0) UCR=u32[0, 4294967295]", "base_bits": 0.0, "deployed_bits": 0.0, "delta_bits": 0.0, "kind": "leaf"}, {"id": "n3", "label": "31", "op": "const", "width": 32, "c_var": "31", "base_str": "i32 31", "deployed_str": "i32 31", "base_bits": 32.0, "deployed_bits": 32.0, "delta_bits": 0.0, "kind": "const"}], "edges": [{"from": "n2", "to": "n1", "arg_idx": 0}, {"from": "n3", "to": "n1", "arg_idx": 1}, {"from": "n1", "to": "n0", "arg_idx": 0}]}, "counterexample": {"inputs": {"k": 24}, "checked_value": 24, "violation": "value >= 8 (bounds [0, 7])"}}];const sw = [];mountVisInteractive(root, data, sw);document.getElementById("demo5-clusters").innerHTML = renderClustersHtml(data);})();
+</script>
+</body>
+</html>

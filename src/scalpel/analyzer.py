@@ -66,6 +66,9 @@ class SafetyFinding:
     witness_rules: tuple[str, ...] = ()
     baseline_abstract_value: str = ""
     baseline_message: str = ""
+    obligation: dict[str, Any] = field(default_factory=dict)
+    dag_trace: dict[str, Any] | None = None
+    counterexample: dict[str, Any] | None = None
 
     def alarm_key(self) -> str:
         """Stable location + obligation identity for alarm-set inclusion checks."""
@@ -90,6 +93,12 @@ class SafetyFinding:
             d["baseline_abstract_value"] = self.baseline_abstract_value
         if self.baseline_message:
             d["baseline_message"] = self.baseline_message
+        if self.obligation:
+            d["obligation"] = self.obligation
+        if self.dag_trace is not None:
+            d["dag_trace"] = self.dag_trace
+        if self.counterexample is not None:
+            d["counterexample"] = self.counterexample
         return d
 
 
@@ -580,12 +589,17 @@ class StaticAnalyzer:
         profiler: InputProfiler | None = None,
         max_depth: int = 6,
         use_reduced_product: bool = True,
+        assumptions: dict[str, dict[str, dict[str, int]]] | None = None,
+        collect_traces: bool = False,
     ) -> None:
         self.library = library
         self.miner = miner
         self.profiler = profiler
         self.max_depth = max_depth
         self.use_reduced_product = use_reduced_product
+        self.assumptions = assumptions or {}
+        self.collect_traces = collect_traces
+        self._cex_synth: Any = None
 
     def _extract_branch_relations(
         self,
@@ -807,7 +821,35 @@ class StaticAnalyzer:
         entry_lbl = fn.blocks[0].label
 
         reachable: set[str] = {entry_lbl}
-        block_in: dict[str, dict[str, ReducedProduct]] = {entry_lbl: {}}
+        entry_facts: dict[str, ReducedProduct] = {}
+        fn_assumps = dict(self.assumptions.get("*", {}))
+        fn_assumps.update(self.assumptions.get(fn.name, {}))
+        if fn_assumps:
+            for p_ssa, p_w in fn.params:
+                if p_w <= 0:
+                    continue
+                c_name = fn.var_names.get(p_ssa, p_ssa.lstrip("%"))
+                spec = fn_assumps.get(c_name) or fn_assumps.get(p_ssa)
+                if not spec:
+                    continue
+                kb = KnownBits.top(p_w)
+                ucr = UConstRange.top(p_w)
+                scr = SConstRange.top(p_w)
+                if "umin" in spec or "umax" in spec or "lo" in spec or "hi" in spec:
+                    lo = int(spec.get("umin", spec.get("lo", 0)))
+                    hi = int(spec.get("umax", spec.get("hi", bitmask(p_w))))
+                    ucr = UConstRange(p_w, max(0, lo), min(bitmask(p_w), hi))
+                if "smin" in spec or "smax" in spec or "slo" in spec or "shi" in spec:
+                    slo = int(spec.get("smin", spec.get("slo", signed_min(p_w))))
+                    shi = int(spec.get("smax", spec.get("shi", signed_max(p_w))))
+                    scr = SConstRange(p_w, max(signed_min(p_w), slo), min(signed_max(p_w), shi))
+                if "align" in spec:
+                    al = int(spec["align"])
+                    if al > 1 and (al & (al - 1)) == 0:
+                        kb = KnownBits(p_w, (al - 1) & bitmask(p_w), 0)
+                entry_facts[p_ssa] = ReducedProduct(kb, ucr, scr).reduce()
+
+        block_in: dict[str, dict[str, ReducedProduct]] = {entry_lbl: entry_facts}
         edge_facts: dict[tuple[str, str], dict[str, ReducedProduct]] = {}
         block_rel: dict[str, set[RelFact]] = {entry_lbl: set()}
         edge_rel: dict[tuple[str, str], set[RelFact]] = {}
@@ -1317,6 +1359,194 @@ class StaticAnalyzer:
         prod = ReducedProduct(kb, ucr, scr)
         return prod.reduce() if self.use_reduced_product else prod
 
+    def _build_dag_trace(
+        self,
+        val: IRValue,
+        fn: IRFunction,
+        def_map: dict[str, IRInst],
+        bfacts: dict[str, ReducedProduct],
+        cfg_facts: CFGFacts,
+        def_block_map: dict[str, str],
+        ctx_id: str,
+    ) -> dict[str, Any]:
+        """Build real SSA DAG with per-node base vs. deployed abstract states & bits."""
+        base_analyzer = StaticAnalyzer(
+            library=None,
+            max_depth=self.max_depth,
+            use_reduced_product=self.use_reduced_product,
+            assumptions=self.assumptions,
+        )
+        dummy_m = AnalysisMetrics()
+        nodes: list[dict[str, Any]] = []
+        edges: list[dict[str, Any]] = []
+        id_map: dict[tuple[str, str], str] = {}
+
+        def visit(v: IRValue, depth: int) -> str:
+            if isinstance(v, ConstInt):
+                key = ("const", f"{v.width}:{v.value}")
+                if key in id_map:
+                    return id_map[key]
+                nid = f"n{len(nodes)}"
+                id_map[key] = nid
+                nodes.append(
+                    {
+                        "id": nid,
+                        "label": f"{v.value}",
+                        "op": "const",
+                        "width": v.width,
+                        "c_var": str(v.value),
+                        "base_str": f"i{v.width} {v.value}",
+                        "deployed_str": f"i{v.width} {v.value}",
+                        "base_bits": float(v.width),
+                        "deployed_bits": float(v.width),
+                        "delta_bits": 0.0,
+                        "kind": "const",
+                    }
+                )
+                return nid
+
+            if isinstance(v, UndefVal):
+                key = ("undef", f"{id(v)}")
+                nid = f"n{len(nodes)}"
+                id_map[key] = nid
+                nodes.append(
+                    {
+                        "id": nid,
+                        "label": str(v),
+                        "op": str(v),
+                        "width": v.width,
+                        "c_var": str(v),
+                        "base_str": "Top (undef)",
+                        "deployed_str": "Top (undef)",
+                        "base_bits": 0.0,
+                        "deployed_bits": 0.0,
+                        "delta_bits": 0.0,
+                        "kind": "lost",
+                    }
+                )
+                return nid
+
+            key = ("ssa", v.name)
+            if key in id_map:
+                return id_map[key]
+            nid = f"n{len(nodes)}"
+            id_map[key] = nid
+
+            inst = def_map.get(v.name)
+            base_p = base_analyzer.query_product(
+                v,
+                def_map,
+                bfacts,
+                dummy_m,
+                {},
+                ctx_id=ctx_id,
+                cfg_facts=cfg_facts,
+                def_block_map=def_block_map,
+            )
+            dep_p = self.query_product(
+                v,
+                def_map,
+                bfacts,
+                dummy_m,
+                {},
+                ctx_id=ctx_id,
+                cfg_facts=cfg_facts,
+                def_block_map=def_block_map,
+            )
+            b_bits = round(base_p.kb.precision_bits() + base_p.ucr.precision_bits(), 2)
+            d_bits = round(dep_p.kb.precision_bits() + dep_p.ucr.precision_bits(), 2)
+            delta = round(d_bits - b_bits, 2)
+            c_var = fn.format_value(v)
+
+            op_lbl = "param"
+            if inst is not None:
+                if inst.kind == "op" and inst.op is not None:
+                    op_lbl = inst.op.value
+                elif inst.kind == "cast_width":
+                    op_lbl = str(inst.extra.get("cast_op", "cast"))
+                else:
+                    op_lbl = inst.kind
+
+            kind = "leaf"
+            if inst is not None and inst.kind in ("op", "cast_width", "phi"):
+                if delta > 0.01:
+                    kind = "improved"
+                elif d_bits == 0.0 and v.width > 0:
+                    kind = "lost"
+                else:
+                    kind = "ok"
+            elif d_bits == 0.0 and v.width > 0:
+                kind = "leaf"
+
+            nodes.append(
+                {
+                    "id": nid,
+                    "label": f"{op_lbl} ({c_var})" if not c_var.startswith("%") else op_lbl,
+                    "op": op_lbl,
+                    "width": v.width,
+                    "c_var": c_var,
+                    "base_str": f"KB={base_p.kb} UCR={base_p.ucr}",
+                    "deployed_str": f"KB={dep_p.kb} UCR={dep_p.ucr}",
+                    "base_bits": b_bits,
+                    "deployed_bits": d_bits,
+                    "delta_bits": delta,
+                    "kind": kind,
+                }
+            )
+
+            if inst is not None and depth < self.max_depth:
+                if inst.kind in ("op", "cast_width"):
+                    for a_idx, a in enumerate(inst.args):
+                        cid = visit(a, depth + 1)
+                        edges.append({"from": cid, "to": nid, "arg_idx": a_idx})
+                elif inst.kind == "phi" and "incoming" in inst.extra:
+                    for a_idx, (inc_v, _) in enumerate(inst.extra["incoming"]):
+                        cid = visit(inc_v, depth + 1)
+                        edges.append({"from": cid, "to": nid, "arg_idx": a_idx})
+            return nid
+
+        root_id = visit(val, 0)
+        pat_key: str | None = None
+        if isinstance(val, SSARef):
+            root_inst = def_map.get(val.name)
+            if root_inst is not None and root_inst.kind == "op":
+                w = _inst_pattern_width(root_inst)
+                if w > 0:
+                    sliced = slice_ssa_dag(root_inst, def_map, budget=self.max_depth, target_width=w)
+                    if sliced is not None:
+                        pat_key = sliced.canonical_key()
+        return {"root_id": root_id, "pattern_key": pat_key, "nodes": nodes, "edges": edges}
+
+    def _solve_cex(
+        self,
+        target: IRValue,
+        fn: IRFunction,
+        def_map: dict[str, IRInst],
+        bfacts: dict[str, ReducedProduct],
+        failure_kind: str,
+        *,
+        limit: int = 0,
+        align: int = 1,
+        var_limit: IRValue | None = None,
+    ) -> dict[str, Any] | None:
+        if not self.collect_traces:
+            return None
+        if self._cex_synth is None:
+            from .smt import SMTSynthesizer
+
+            self._cex_synth = SMTSynthesizer(timeout_ms=1000)
+        res: dict[str, Any] | None = self._cex_synth.solve_concrete_counterexample(
+            target,
+            def_map,
+            bfacts,
+            fn.var_names,
+            failure_kind,
+            limit=limit,
+            align=align,
+            var_limit=var_limit,
+        )
+        return res
+
     def analyze_function(self, fn: IRFunction, metrics: AnalysisMetrics) -> list[SafetyFinding]:
         findings: list[SafetyFinding] = []
         def_map = fn.def_map()
@@ -1402,6 +1632,18 @@ class StaticAnalyzer:
                         status = "alarm"
                         if self.miner is not None:
                             qprod(divisor, alarm_hook=True)
+                    dag_t = (
+                        self._build_dag_trace(
+                            divisor, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                        )
+                        if self.collect_traces
+                        else None
+                    )
+                    cex = (
+                        self._solve_cex(divisor, fn, def_map, bfacts, "eq_zero")
+                        if (status == "alarm" and not (prod.is_non_zero and sdiv_ov_possible))
+                        else None
+                    )
                     findings.append(
                         SafetyFinding(
                             rule_id="div-by-zero",
@@ -1427,6 +1669,18 @@ class StaticAnalyzer:
                             expression=inst.raw,
                             abstract_value=f"KB={prod.kb} UCR={prod.ucr} SCR={prod.scr}",
                             witness_rules=tuple(w_sink),
+                            obligation={
+                                "kind": "non_zero",
+                                "width": prod.width,
+                                "kb_zeros": prod.kb.zeros,
+                                "kb_ones": prod.kb.ones,
+                                "ucr_lo": prod.ucr.lo,
+                                "ucr_hi": prod.ucr.hi,
+                                "scr_lo": prod.scr.lo,
+                                "scr_hi": prod.scr.hi,
+                            },
+                            dag_trace=dag_t,
+                            counterexample=cex,
                         )
                     )
 
@@ -1453,6 +1707,20 @@ class StaticAnalyzer:
                         status = "alarm"
                         if self.miner is not None:
                             qprod(shamt, alarm_hook=True)
+                    dag_t = (
+                        self._build_dag_trace(
+                            shamt, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                        )
+                        if self.collect_traces
+                        else None
+                    )
+                    cex = (
+                        self._solve_cex(
+                            shamt, fn, def_map, bfacts, "u_ge_width", limit=inst.width
+                        )
+                        if status == "alarm"
+                        else None
+                    )
                     findings.append(
                         SafetyFinding(
                             rule_id="shift-ub",
@@ -1473,6 +1741,20 @@ class StaticAnalyzer:
                             expression=inst.raw,
                             abstract_value=f"KB={prod.kb} UCR={prod.ucr}",
                             witness_rules=tuple(w_sink),
+                            obligation={
+                                "kind": "range",
+                                "width": prod.width,
+                                "req_lo": 0,
+                                "req_hi": inst.width - 1,
+                                "kb_zeros": prod.kb.zeros,
+                                "kb_ones": prod.kb.ones,
+                                "ucr_lo": prod.ucr.lo,
+                                "ucr_hi": prod.ucr.hi,
+                                "scr_lo": prod.scr.lo,
+                                "scr_hi": prod.scr.hi,
+                            },
+                            dag_trace=dag_t,
+                            counterexample=cex,
                         )
                     )
 
@@ -1550,6 +1832,20 @@ class StaticAnalyzer:
                                 status = "alarm"
                                 if self.miner is not None:
                                     qprod(idx_val, alarm_hook=True)
+                            dag_t = (
+                                self._build_dag_trace(
+                                    idx_val, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                                )
+                                if self.collect_traces
+                                else None
+                            )
+                            cex = (
+                                self._solve_cex(
+                                    idx_val, fn, def_map, bfacts, "ge_limit", limit=arr_len
+                                )
+                                if (status == "alarm" and outer_ok and prior_off is None)
+                                else None
+                            )
                             findings.append(
                                 SafetyFinding(
                                     rule_id="buffer-oob",
@@ -1570,6 +1866,20 @@ class StaticAnalyzer:
                                     expression=inst.raw,
                                     abstract_value=f"KB={prod.kb} UCR={prod.ucr} SCR={prod.scr}",
                                     witness_rules=tuple(w_sink),
+                                    obligation={
+                                        "kind": "range",
+                                        "width": prod.width,
+                                        "req_lo": 0,
+                                        "req_hi": arr_len - 1,
+                                        "kb_zeros": prod.kb.zeros,
+                                        "kb_ones": prod.kb.ones,
+                                        "ucr_lo": prod.ucr.lo,
+                                        "ucr_hi": prod.ucr.hi,
+                                        "scr_lo": prod.scr.lo,
+                                        "scr_hi": prod.scr.hi,
+                                    },
+                                    dag_trace=dag_t,
+                                    counterexample=cex,
                                 )
                             )
 
@@ -1590,6 +1900,18 @@ class StaticAnalyzer:
                             status = "alarm"
                             if self.miner is not None:
                                 qprod(cond, alarm_hook=True)
+                        dag_t = (
+                            self._build_dag_trace(
+                                cond, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                            )
+                            if self.collect_traces
+                            else None
+                        )
+                        cex = (
+                            self._solve_cex(cond, fn, def_map, bfacts, "eq_zero")
+                            if status == "alarm"
+                            else None
+                        )
                         findings.append(
                             SafetyFinding(
                                 rule_id="assert-violation",
@@ -1607,6 +1929,16 @@ class StaticAnalyzer:
                                 expression=inst.raw,
                                 abstract_value=f"KB={prod.kb} UCR={prod.ucr}",
                                 witness_rules=tuple(w_sink),
+                                obligation={
+                                    "kind": "non_zero",
+                                    "width": prod.width,
+                                    "kb_zeros": prod.kb.zeros,
+                                    "kb_ones": prod.kb.ones,
+                                    "ucr_lo": prod.ucr.lo,
+                                    "ucr_hi": prod.ucr.hi,
+                                },
+                                dag_trace=dag_t,
+                                counterexample=cex,
                             )
                         )
 
@@ -1634,6 +1966,20 @@ class StaticAnalyzer:
                             status = "alarm"
                             if self.miner is not None:
                                 qprod(addr, alarm_hook=True)
+                        dag_t = (
+                            self._build_dag_trace(
+                                addr, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                            )
+                            if self.collect_traces
+                            else None
+                        )
+                        cex = (
+                            self._solve_cex(
+                                addr, fn, def_map, bfacts, "misaligned", align=align_c
+                            )
+                            if (status == "alarm" and align_c > 0)
+                            else None
+                        )
                         findings.append(
                             SafetyFinding(
                                 rule_id="alignment",
@@ -1654,6 +2000,18 @@ class StaticAnalyzer:
                                 expression=inst.raw,
                                 abstract_value=f"KB={prod.kb} (tz={prod.kb.count_trailing_zeros()})",
                                 witness_rules=tuple(w_sink),
+                                obligation={
+                                    "kind": "alignment",
+                                    "width": prod.width,
+                                    "align": align_c,
+                                    "req_tz": (align_c - 1).bit_length() if align_c > 0 else 0,
+                                    "kb_zeros": prod.kb.zeros,
+                                    "kb_ones": prod.kb.ones,
+                                    "ucr_lo": prod.ucr.lo,
+                                    "ucr_hi": prod.ucr.hi,
+                                },
+                                dag_trace=dag_t,
+                                counterexample=cex,
                             )
                         )
 
@@ -1684,6 +2042,26 @@ class StaticAnalyzer:
                             status = "alarm"
                             if self.miner is not None:
                                 qprod(idx_v, alarm_hook=True)
+                        dag_t = (
+                            self._build_dag_trace(
+                                idx_v, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                            )
+                            if self.collect_traces
+                            else None
+                        )
+                        cex = (
+                            self._solve_cex(
+                                idx_v,
+                                fn,
+                                def_map,
+                                bfacts,
+                                "ge_limit" if lim_const is not None else "ge_var_limit",
+                                limit=lim_const or 0,
+                                var_limit=lim_v,
+                            )
+                            if status == "alarm"
+                            else None
+                        )
                         findings.append(
                             SafetyFinding(
                                 rule_id="buffer-oob",
@@ -1701,6 +2079,20 @@ class StaticAnalyzer:
                                 expression=inst.raw,
                                 abstract_value=f"KB={prod.kb} UCR={prod.ucr} SCR={prod.scr}",
                                 witness_rules=tuple(w_sink),
+                                obligation={
+                                    "kind": "range",
+                                    "width": prod.width,
+                                    "req_lo": 0,
+                                    "req_hi": max(0, (lim_const or lim_prod.ucr.lo) - 1),
+                                    "kb_zeros": prod.kb.zeros,
+                                    "kb_ones": prod.kb.ones,
+                                    "ucr_lo": prod.ucr.lo,
+                                    "ucr_hi": prod.ucr.hi,
+                                    "scr_lo": prod.scr.lo,
+                                    "scr_hi": prod.scr.hi,
+                                },
+                                dag_trace=dag_t,
+                                counterexample=cex,
                             )
                         )
 
@@ -1717,6 +2109,18 @@ class StaticAnalyzer:
                             status = "alarm"
                             if self.miner is not None:
                                 qprod(val_v, alarm_hook=True)
+                        dag_t = (
+                            self._build_dag_trace(
+                                val_v, fn, def_map, bfacts, cfg_facts, def_block_map, ctx_id
+                            )
+                            if self.collect_traces
+                            else None
+                        )
+                        cex = (
+                            self._solve_cex(val_v, fn, def_map, bfacts, "s_lt_zero")
+                            if status == "alarm"
+                            else None
+                        )
                         findings.append(
                             SafetyFinding(
                                 rule_id="signed-nonneg",
@@ -1734,6 +2138,20 @@ class StaticAnalyzer:
                                 expression=inst.raw,
                                 abstract_value=f"KB={prod.kb} SCR={prod.scr}",
                                 witness_rules=tuple(w_sink),
+                                obligation={
+                                    "kind": "nonneg",
+                                    "width": prod.width,
+                                    "req_lo": 0,
+                                    "req_hi": signed_max(prod.width),
+                                    "kb_zeros": prod.kb.zeros,
+                                    "kb_ones": prod.kb.ones,
+                                    "ucr_lo": prod.ucr.lo,
+                                    "ucr_hi": prod.ucr.hi,
+                                    "scr_lo": prod.scr.lo,
+                                    "scr_hi": prod.scr.hi,
+                                },
+                                dag_trace=dag_t,
+                                counterexample=cex,
                             )
                         )
 

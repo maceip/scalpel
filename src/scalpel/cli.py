@@ -16,6 +16,7 @@ from .completeness import verify_completeness_table_detailed
 from .diagnostics import export_html_report, format_finding_rustc, format_report_rustc
 from .domains import DomainKind
 from .llvm_parser import IRModule, load_ir_file
+from .pages import generate_github_pages
 from .pipeline import PipelineConfig, PipelineResult, run_pipeline
 from .smt import SMTSynthesizer
 from .tables import TableLibrary
@@ -213,14 +214,27 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 def cmd_analyze(args: argparse.Namespace) -> int:
     mods = _load_modules(args.inputs)
     lib = TableLibrary.load_json(args.tables) if args.tables else None
-    analyzer = StaticAnalyzer(library=lib, max_depth=args.max_depth)
+    assumptions: dict[str, dict[str, dict[str, int]]] | None = None
+    if args.assumptions:
+        raw_assump = json.loads(Path(args.assumptions).read_text(encoding="utf-8"))
+        if isinstance(raw_assump, dict):
+            assumptions = raw_assump
+    collect_traces = bool(args.html or args.explain or args.traces)
+    analyzer = StaticAnalyzer(
+        library=lib,
+        max_depth=args.max_depth,
+        assumptions=assumptions,
+        collect_traces=collect_traces,
+    )
     report = analyzer.analyze_modules(mods)
 
     # If tables were supplied and `--explain` is active, compare against baseline for diff notes
     if lib is not None and args.explain:
         from dataclasses import replace
 
-        base_rep = StaticAnalyzer(library=None, max_depth=args.max_depth).analyze_modules(mods)
+        base_rep = StaticAnalyzer(
+            library=None, max_depth=args.max_depth, assumptions=assumptions
+        ).analyze_modules(mods)
         base_by_key = {
             (f.source_file, f.function, f.line_no, f.rule_id, f.expression): f
             for f in base_rep.findings
@@ -365,7 +379,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
     if bug_file.exists():
         bug_mods = [load_ir_file(bug_file)]
         base_bugs = StaticAnalyzer(library=None).analyze_modules(bug_mods)
-        dep_bugs = StaticAnalyzer(library=res.library).analyze_modules(bug_mods)
+        dep_bugs = StaticAnalyzer(
+            library=res.library, collect_traces=bool(args.out)
+        ).analyze_modules(bug_mods)
 
         base_keys = [f.alarm_key() for f in base_bugs.alarms]
         dep_keys = [f.alarm_key() for f in dep_bugs.alarms]
@@ -439,6 +455,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pages(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out)
+    index_path = generate_github_pages(out_dir)
+    print(f"Generated GitHub Pages showcase at {index_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="scalpel",
@@ -482,11 +505,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_an.add_argument("inputs", nargs="+", help="Input .c / .ll files or directories")
     p_an.add_argument("--tables", help="Path to synthesized tables.json")
+    p_an.add_argument(
+        "--assumptions",
+        help="Path to scalpel_assumptions.json precondition assumptions",
+    )
     p_an.add_argument("--max-depth", type=int, default=6)
     p_an.add_argument(
         "--explain",
         action="store_true",
         help="Render rustc-style C source snippets and SMT proof witnesses for proven-safe checks",
+    )
+    p_an.add_argument(
+        "--traces",
+        action="store_true",
+        help="Collect SSA DAG precision traces and Bitwuzla counterexamples in JSON/HTML",
     )
     p_an.add_argument("--sarif", help="Write SARIF 2.1.0 report to file")
     p_an.add_argument("--json", help="Write JSON report to file")
@@ -531,6 +563,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--mode", choices=("max", "fast"), default="max")
     p_demo.add_argument("--out", help="Optional output directory for artifacts")
     p_demo.set_defaults(func=cmd_demo)
+
+    p_pg = sub.add_parser(
+        "pages",
+        help="Generate GitHub Pages 5-technique visualization showcase from real rigged C demos",
+    )
+    p_pg.add_argument("--out", default="docs", help="Output directory (default: docs)")
+    p_pg.set_defaults(func=cmd_pages)
 
     return p
 
